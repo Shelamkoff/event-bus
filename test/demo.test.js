@@ -24,14 +24,15 @@ test('demo serves its own HTML and ESM sources without exposing other files', { 
     })
   })
 
-  for (const [path, expected] of [
-    ['/', '<title>EventBus demo</title>'],
-    ['/index.html', '<title>EventBus demo</title>'],
-    ['/index.js', 'export { EventBus }'],
-    ['/src/EventBus.js', 'export class EventBus'],
+  for (const [path, contentType, expected] of [
+    ['/', 'text/html; charset=utf-8', '<title>EventBus demo</title>'],
+    ['/index.html', 'text/html; charset=utf-8', '<title>EventBus demo</title>'],
+    ['/index.js', 'text/javascript; charset=utf-8', 'export { EventBus }'],
+    ['/src/EventBus.js', 'text/javascript; charset=utf-8', 'export class EventBus'],
   ]) {
     const response = await fetch(new URL(path, origin))
     assert.equal(response.status, 200, path)
+    assert.equal(response.headers.get('content-type'), contentType, path)
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
     assert.match(await response.text(), new RegExp(expected.replace(/[{}]/g, '\\$&')))
   }

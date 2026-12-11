@@ -8,7 +8,8 @@ test('listeners run in registration order and unsubscribe independently', () => 
   const offFirst = bus.on('event', value => calls.push(`first:${value}`))
   bus.on('event', value => calls.push(`second:${value}`))
 
-  bus.emit('event', 1)
+  assert.equal(bus.emit('absent', 1), undefined)
+  assert.equal(bus.emit('event', 1), undefined)
   offFirst()
   bus.emit('event', 2)
 
@@ -83,8 +84,7 @@ test('rejected async handlers are isolated without becoming unhandled rejections
   try {
     bus.on('event', async () => { throw new Error('async failure') })
     bus.emit('event')
-    await Promise.resolve()
-    await Promise.resolve()
+    await new Promise(resolve => setImmediate(resolve))
   } finally {
     console.error = original
   }
@@ -100,8 +100,7 @@ test('rejected async once handlers are isolated too', async () => {
   try {
     bus.once('event', async () => { throw new Error('once failure') })
     bus.emit('event')
-    await Promise.resolve()
-    await Promise.resolve()
+    await new Promise(resolve => setImmediate(resolve))
   } finally {
     console.error = original
   }
@@ -109,10 +108,14 @@ test('rejected async once handlers are isolated too', async () => {
   assert.equal(bus.has('event'), false)
 })
 
-test('all event-name boundaries and constructor options are validated', () => {
+test('event names, handlers, and constructor options are validated', () => {
   const bus = new EventBus()
   assert.throws(() => new EventBus({ debug: 'yes' }), TypeError)
   assert.throws(() => bus.off('', () => {}), TypeError)
   assert.throws(() => bus.clear(''), TypeError)
   assert.throws(() => bus.has(''), TypeError)
+  assert.throws(() => bus.once('', () => {}), TypeError)
+  assert.throws(() => bus.on('event', null), TypeError)
+  assert.throws(() => bus.once('event', null), TypeError)
+  assert.throws(() => bus.off('event', null), TypeError)
 })

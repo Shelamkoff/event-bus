@@ -86,13 +86,16 @@ test('duplicate on calls share the same registration generation', () => {
 
 test('off accepts the original function passed to once, including duplicates', () => {
   const bus = new EventBus()
-  const handler = () => assert.fail('removed handler must not run')
+  let calls = 0
+  const handler = () => { calls++ }
   bus.once('change', handler)
   bus.once('change', handler)
   bus.on('change', handler)
   bus.off('change', handler)
   assert.equal(bus.has('change'), false)
+  bus.off('change', handler)
   bus.emit('change')
+  assert.equal(calls, 0)
 })
 
 test('two once registrations with the same function remain independent', () => {
@@ -188,13 +191,86 @@ test('failing error logger cannot create an unhandled async rejection', async ()
 test('throwing debug console.log cannot interrupt emission', () => {
   const bus = new EventBus({ debug: true })
   const original = console.log
+  const logs = []
   let calls = 0
-  console.log = () => { throw new Error('debug logging failure') }
+  console.log = (...args) => {
+    logs.push(args)
+    throw new Error('debug logging failure')
+  }
   try {
+    new EventBus().emit('change', 2)
     bus.on('change', () => calls++)
-    assert.doesNotThrow(() => bus.emit('change'))
+    assert.doesNotThrow(() => bus.emit('change', 7))
   } finally {
     console.log = original
   }
   assert.equal(calls, 1)
+  assert.equal(logs.length, 1)
+  assert.match(logs[0][0], /change/)
+  assert.equal(logs[0][1], 7)
+})
+
+test('emit reports a thenable rejection once and still delivers the event', async () => {
+  const bus = new EventBus()
+  const failure = new Error('listener rejection')
+  const laterFailure = new Error('later rejection')
+  const calls = []
+  const errors = []
+  const original = console.error
+  let reads = 0
+  let receiver
+  const result = {
+    get then() {
+      if (++reads !== 1) return
+      return function (_resolve, reject) {
+        receiver = this
+        calls.push('then')
+        reject(failure)
+        reject(laterFailure)
+        throw laterFailure
+      }
+    },
+  }
+
+  console.error = (...args) => errors.push(args)
+  try {
+    bus.on('change', () => result)
+    bus.on('change', value => { calls.push(value) })
+    bus.emit('change', 'following listener')
+    assert.deepEqual(calls, ['following listener'])
+    await new Promise(resolve => setImmediate(resolve))
+  } finally {
+    console.error = original
+  }
+
+  assert.deepEqual(errors.map(([, error]) => error), [failure])
+  assert.match(errors[0][0], /async handler/)
+  assert.deepEqual(calls, ['following listener', 'then'])
+  assert.equal(reads, 1)
+  assert.equal(receiver, result)
+})
+
+test('emit ignores then methods on boxed primitive returns', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Number.prototype, 'then')
+  let thenCalls = 0
+  Object.defineProperty(Number.prototype, 'then', {
+    configurable: true,
+    value(resolve) {
+      thenCalls++
+      resolve()
+    },
+  })
+  try {
+    const bus = new EventBus()
+    const seen = []
+    bus.on('change', () => 1)
+    bus.on('change', value => { seen.push(value) })
+    bus.emit('change', 'delivered')
+    assert.deepEqual(seen, ['delivered'])
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(thenCalls, 0)
+  } finally {
+    if (descriptor) Object.defineProperty(Number.prototype, 'then', descriptor)
+    else Reflect.deleteProperty(Number.prototype, 'then')
+  }
 })

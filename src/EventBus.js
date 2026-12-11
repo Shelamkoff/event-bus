@@ -63,8 +63,13 @@ export class EventBus {
         // Copy to a local so callbacks have the same undefined receiver as before.
         const handler = subscription.handler
         const result = handler(...args)
-        if (result && typeof result.then === 'function') {
-          Promise.resolve(result).catch(error => {
+        const then = (typeof result === 'object' || typeof result === 'function') ? result?.then : undefined
+        if (typeof then === 'function') {
+          Promise.resolve({
+            then(resolve, reject) {
+              Reflect.apply(then, result, [resolve, reject])
+            },
+          }).catch(error => {
             this.#reportError(event, error, true)
           })
         }

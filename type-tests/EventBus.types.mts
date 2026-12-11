@@ -8,10 +8,23 @@ interface Events {
 }
 
 const bus = new EventBus<Events>()
-bus.on('ready', id => { id.toUpperCase() })
-bus.once('increment', (value, label) => {
+const unsubscribeReady = bus.on('ready', id => {
+  id.toUpperCase()
+  // @ts-expect-error ready handlers receive strings
+  id.toFixed()
+})
+bus.off('ready', id => {
+  id.toUpperCase()
+  // @ts-expect-error off uses the same payload types as on
+  id.toFixed()
+})
+const unsubscribeIncrement = bus.once('increment', (value, label) => {
   const x: number = value
   const y: string | undefined = label
+  // @ts-expect-error increment handlers receive numbers
+  value.toUpperCase()
+  // @ts-expect-error the optional label can be undefined
+  label.trim()
   void x
   void y
 })
@@ -20,11 +33,30 @@ bus.emit('increment', 10)
 bus.emit('increment', 10, 'label')
 bus.emit('close')
 bus.emit('single', 'text')
+unsubscribeReady()
+unsubscribeIncrement()
+// @ts-expect-error a disposer takes no arguments
+unsubscribeReady('ready')
+// @ts-expect-error a disposer takes no arguments
+unsubscribeIncrement('increment')
+bus.has('ready')
+bus.clear('ready')
+bus.clear()
 
 // @ts-expect-error wrong event payload
 bus.emit('ready', 123)
 // @ts-expect-error unknown event
 bus.on('unknown', () => {})
+// @ts-expect-error unknown event
+bus.once('unknown', () => {})
+// @ts-expect-error unknown event
+bus.off('unknown', () => {})
+// @ts-expect-error unknown event
+bus.emit('unknown')
+// @ts-expect-error unknown event
+bus.clear('unknown')
+// @ts-expect-error unknown event
+bus.has('unknown')
 // @ts-expect-error missing event payload
 bus.emit('ready')
 // @ts-expect-error too many arguments
