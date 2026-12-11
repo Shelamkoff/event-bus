@@ -1,6 +1,6 @@
 {
   "name": "@shelamkoff/event-bus",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Small synchronous typed event bus with isolated handlers",
   "type": "module",
   "sideEffects": false,
