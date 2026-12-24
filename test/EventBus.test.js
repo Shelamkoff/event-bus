@@ -119,3 +119,19 @@ test('event names, handlers, and constructor options are validated', () => {
   assert.throws(() => bus.once('event', null), TypeError)
   assert.throws(() => bus.off('event', null), TypeError)
 })
+
+test('a stale unsubscribe after clearing a channel cannot remove its replacement subscription', () => {
+  const bus = new EventBus()
+  const values = []
+  const receive = message => values.push(message)
+  const obsolete = bus.on('edit', receive)
+  bus.on('save', receive)
+  bus.clear('edit')
+  const latest = bus.on('edit', receive)
+  obsolete()
+  bus.emit('edit', 'new')
+  latest()
+  assert.equal(bus.has('edit'), false)
+  bus.emit('save', 'kept')
+  assert.deepEqual(values, ['new', 'kept'])
+})
