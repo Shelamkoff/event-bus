@@ -29,12 +29,21 @@ type SpecializedKeys<Key, All = Key> = Key extends unknown
 // Strip the catch-all string index first so nested patterns remain visible.
 type PatternKeys<T> = keyof { [K in keyof T as string extends K ? never : K]: T[K] } & keyof T & string
 
-type NestedKeys<T> = SpecializedKeys<PatternKeys<T>>
+// A prefix and suffix can match one key without either extending the other.
+// Joining them witnesses the overlap while leaving disjoint prefixes alone.
+type Crossings<P, K = P> = P extends string
+  ? K extends string
+    ? P extends K ? never
+      : K extends P ? never
+      : [Extract<`${P}${K}` | `${K}${P}`, P & K>] extends [never] ? never : K
+    : never
+  : never
+type CheckedPatterns<T> = SpecializedKeys<PatternKeys<T>> | Crossings<Exclude<PatternKeys<T>, NamedKeys<T>>>
 
 // A template can itself specialize a broader string index.
 type OverlappingKeys<T> = string extends keyof T
   ? PatternKeys<T>
-  : Extract<NamedKeys<T>, Exclude<keyof T & string, NamedKeys<T>>> | SpecializedKeys<keyof T & string>
+  : Extract<NamedKeys<T>, Exclude<keyof T & string, NamedKeys<T>>> | CheckedPatterns<T>
 
 // Spreading an intersection of matching index signatures can widen a
 // fixed tuple to an array. Also check the original (unspread) payload.
@@ -44,9 +53,9 @@ type CommonPayload<Events, K extends keyof Events> = {
 
 // A generic key constrained by a template can pass a fixed payload
 // accepted by the whole template, unless a named override takes priority.
-type MatchingNames<Events, Payload, Keys extends keyof Events = NestedKeys<Events>> = {
+type MatchingNames<Events, Payload, Keys extends keyof Events = CheckedPatterns<Events>> = {
   [P in Keys]: [Extract<NamedKeys<Events>, P>] extends [never]
-    ? [Payload] extends [CommonPayload<Events, Extract<Keys, P>>] ? P : never
+    ? [Payload] extends [CommonPayload<Events, Extract<Keys, P> | Crossings<P, Keys>>] ? P : never
     : never
 }[Keys]
 
@@ -74,7 +83,7 @@ export declare class EventBus<
   // Keep the payload intact for generic forwarding across nested patterns.
   emit<K extends keyof Events & string, Payload extends Events[K]>(
     event: K,
-    ...args: [NestedKeys<Events>] extends [never]
+    ...args: [CheckedPatterns<Events>] extends [never]
       ? never
       : Events[K] & (CommonPayload<Events, K> | Forwarded<Events, K, Payload>)
   ): void
@@ -93,7 +102,7 @@ export declare class EventBus<
       : [event: K, ...args: Events[K]]
         & (IsAny<Args> extends true ? EventCall<Events> : Args)
         & CheckedCall<Events, Args>
-        & ([NestedKeys<Events>] extends [never] ? unknown : CheckPayload<Events, Args>)
+        & ([CheckedPatterns<Events>] extends [never] ? unknown : CheckPayload<Events, Args>)
   ): void
   clear(event?: keyof Events & string): void
   has(event: keyof Events & string): boolean

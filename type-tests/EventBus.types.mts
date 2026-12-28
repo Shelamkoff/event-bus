@@ -293,3 +293,68 @@ function sendLabel<K extends `plugin:label:${string}`>(key: K) {
   multiple.emit(key, 'abc')
 }
 sendLabel('plugin:label:a')
+
+// A key can match both a prefix and a suffix without either index
+// signature being a subtype of the other.
+interface TaggedEvents {
+  [name: `task:${string}`]: readonly unknown[]
+  [name: `${string}:count`]: [number]
+}
+const tagged = new EventBus<TaggedEvents>()
+tagged.emit('task:name', 'label')
+tagged.emit('job:count', 1)
+tagged.emit('task:count', 2)
+// @ts-expect-error both signatures match so a count is required
+tagged.emit('task:count')
+// @ts-expect-error task:count must also satisfy the numeric suffix
+tagged.emit('task:count', 'oops')
+// @ts-expect-error the suffix accepts only one argument
+tagged.emit('task:count', 2, 3)
+declare const taggedCall: ['task:name', string] | ['task:count', string]
+// @ts-expect-error invalid intersections cannot hide inside spread calls
+tagged.emit(...taggedCall)
+function forwardTagged<K extends keyof TaggedEvents>(name: K, ...args: TaggedEvents[K]) {
+  tagged.emit(name, ...args)
+}
+
+function emitCount<K extends `${string}:count`>(name: K) {
+  tagged.emit(name, 3)
+}
+emitCount('task:count')
+const maybeCount = Math.random() > 0.5 ? 'task:count' : 'task:label'
+tagged.emit(maybeCount, 3)
+// @ts-expect-error a task may be a count
+tagged.emit(maybeCount, 'bad')
+// @ts-expect-error a count cannot omit its argument
+tagged.emit(maybeCount)
+interface SeparateEvents {
+  [name: `title:${string}`]: [string]
+  [name: `count:${string}`]: [number]
+}
+const separate = new EventBus<SeparateEvents>()
+function emitTitle<K extends `title:${string}`>(name: K) {
+  separate.emit(name, 'ready')
+}
+emitTitle('title:page')
+
+// @ts-expect-error a detached emitter must retain the payload of each separate prefix
+const wrongCount: (name: 'count:id', value: string) => void = separate.emit
+interface LoosePrefixes {
+  [name: `log:${string}`]: readonly unknown[]
+  [name: `counter:${string}`]: [number]
+}
+const logs = new EventBus<LoosePrefixes>()
+function log<K extends `log:${string}`>(name: K) {
+  logs.emit(name, 'abc')
+  logs.emit(name)
+}
+log('log:hello')
+interface MeasuredEvents {
+  [name: `task:${string}`]: [number | boolean]
+  [name: `${string}:count`]: [number]
+}
+const measured = new EventBus<MeasuredEvents>()
+measured.emit('task:done', true)
+measured.emit(maybeCount, 1)
+// @ts-expect-error the narrower suffix must also accept the payload of a possible count
+measured.emit(maybeCount, true)
