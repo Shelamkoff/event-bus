@@ -339,3 +339,30 @@ test('a custom thenable adopting a rejected promise still reports the nested rej
   assert.equal(logger.mock.callCount(), 1)
   assert.equal(logger.mock.calls[0].arguments[1], failure)
 })
+
+test('foreign logger promises never re-execute a thenable added after fulfillment', async t => {
+  const value = {}
+  const ready = runInNewContext('Promise.resolve(value)', { value })
+  let calls = 0
+  value.then = resolve => { calls++; resolve() }
+  t.mock.method(console, 'log', () => ready)
+  t.mock.method(console, 'error', () => ready)
+  const bus = new EventBus({ debug: true })
+  bus.on('x', () => { throw Error('handler failure') })
+
+  bus.emit('x')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls, 0)
+})
+
+test('a native rejection is observed even if the returned promise shadows then', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const failure = Error('rejected operation')
+  const bus = new EventBus()
+  bus.on('x', () => Object.assign(Promise.reject(failure), { then: undefined }))
+
+  bus.emit('x')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(logger.mock.callCount(), 1)
+  assert.equal(logger.mock.calls[0].arguments[1], failure)
+})

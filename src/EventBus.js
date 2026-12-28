@@ -7,7 +7,7 @@ function disposer(handle) {
 // A host can replace console methods with asynchronous loggers. Their
 // failures must not be sent back through the same logger.
 function observeLog(result) {
-  if (result !== undefined) void Promise.resolve(result).catch(() => {})
+  if (result !== undefined) observeResult(result)
 }
 
 function reportError(event, error, async) {
@@ -24,8 +24,14 @@ function rejectionReporter(event) {
   return error => reportError(event, error, true)
 }
 
-function observeResult(result, then, event) {
-  const report = rejectionReporter(event)
+function observeResult(result, event) {
+  if (result === null || (typeof result !== 'object' && typeof result !== 'function')) return
+  // A native promise can shadow its own then. Try the intrinsic before
+  // inspecting that property, but avoid throwing on ordinary return values.
+  const shadowed = Object.prototype.hasOwnProperty.call(result, 'then')
+  const inherited = shadowed ? undefined : result.then
+  if (!shadowed && typeof inherited !== 'function') return
+  const report = event === undefined ? () => {} : rejectionReporter(event)
   try {
     // The intrinsic recognizes native promises across realms. Forwarding
     // their fulfillment into a resolver would inspect the value again.
@@ -33,6 +39,8 @@ function observeResult(result, then, event) {
   } catch {
     // A custom thenable still needs full resolution, including adoption of
     // nested promises. Reuse its original then without reading it twice.
+    const then = shadowed ? result.then : inherited
+    if (typeof then !== 'function') return
     Promise.resolve({
       then(resolve, reject) {
         Reflect.apply(then, result, [resolve, reject])
@@ -107,8 +115,7 @@ export class EventBus {
         // Copy to a local so callbacks have the same undefined receiver as before.
         const handler = subscription.handler
         const result = handler(...args)
-        const then = (typeof result === 'object' || typeof result === 'function') ? result?.then : undefined
-        if (typeof then === 'function') observeResult(result, then, event)
+        if (result !== undefined) observeResult(result, event)
       } catch (error) {
         reportError(event, error, false)
       }
