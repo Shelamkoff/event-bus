@@ -97,3 +97,70 @@ frozen.emit('done')
 frozen.emit('changed')
 // @ts-expect-error immutable tuples still check optional argument types
 frozen.emit('changed', 'a', false)
+
+// An open map accepts extension events without erasing its named payloads.
+interface ExtensibleEvents {
+  [name: string]: readonly unknown[]
+  progress: readonly [position: number, duration: number]
+  download: readonly [received: number, total: number]
+  mode: ['dark' | 'light']
+  read: [(input: string) => void]
+  update: [{ kind: 'text', value: string }]
+  position: [[number, number]]
+  ready: readonly []
+}
+const extensible = new EventBus<ExtensibleEvents>()
+extensible.emit('plugin:custom', 1, 'extra')
+extensible.emit('progress', 10, 100)
+extensible.emit('ready')
+// @ts-expect-error a known event still requires its complete tuple
+extensible.emit('progress', 10)
+// @ts-expect-error the index signature must not swallow a known argument type
+extensible.emit('progress', '10', 100)
+// @ts-expect-error a known empty tuple cannot accept extension arguments
+extensible.emit('ready', true)
+const openName = Math.random() > 0.5 ? 'progress' : 'ready'
+// @ts-expect-error a union of known names cannot lose payload correlation
+extensible.emit(openName, 10, 100)
+const compatibleName = Math.random() > 0.5 ? 'progress' : 'download'
+extensible.emit(compatibleName, 10, 100)
+const pluginName: string = 'external'
+extensible.emit(pluginName, 42)
+extensible.emit('mode', 'dark')
+extensible.emit('update', { kind: 'text', value: 'ready' })
+extensible.emit('position', [1, 2])
+
+const mixed: ['ready'] | ['progress', string] = Math.random() > 0.5 ? ['ready'] : ['progress', 'bad']
+// @ts-expect-error every member of a spread union must be a valid call
+extensible.emit(...mixed)
+const valid: ['ready'] | ['progress', number, number] = Math.random() > 0.5 ? ['ready'] : ['progress', 10, 100]
+extensible.emit(...valid)
+
+function forward<T extends EventMap, K extends keyof T & string>(target: EventBus<T>, event: K, ...args: T[K]) {
+  target.emit(event, ...args)
+}
+forward(loose, 'anything', 1)
+const mixedName = Math.random() > 0.5 ? 'mode' : 'custom'
+extensible.emit(mixedName, 'dark')
+// @ts-expect-error a plugin key cannot hide a restricted built-in payload
+extensible.emit(mixedName, 'purple')
+extensible.emit('read', input => input.toUpperCase())
+extensible.emit('read', input => {
+  // @ts-expect-error the callback receives the type from the named event
+  input.toFixed()
+})
+new EventBus<Record<string, [(n: number) => string]>>().emit('check', n => n.toFixed())
+function emitSignal<K extends 'progress' | 'download'>(target: EventBus<ExtensibleEvents>, key: K) {
+  target.emit(key, 2, 4)
+}
+emitSignal(extensible, compatibleName)
+function relayExtensible<T extends keyof ExtensibleEvents & string>(event: T, ...args: ExtensibleEvents[T]) {
+  extensible.emit(event, ...args)
+}
+relayExtensible('mode', 'dark')
+
+const numeric = new EventBus<Record<string, [number]>>()
+// @ts-expect-error a bound homogeneous bus must still require numbers
+const sendString: (name: string, value: string) => void = numeric.emit.bind(numeric)
+// @ts-expect-error incompatible homogeneous maps must remain distinct
+const relayString: EventBus<Record<string, [string]>>['emit'] = numeric.emit
