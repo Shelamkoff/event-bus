@@ -400,3 +400,15 @@ bus.emit<'ready', ['ready', string]>('ready', 'document')
 scoped.emit<[string]>('plugin:metric:fps', '60')
 // @ts-expect-error an incompatible explicit key and payload must be rejected
 scoped.emit<'plugin:metric:fps', [string]>('plugin:metric:fps', '60')
+
+interface IndexedEvents {
+  [name: `row:${number}`]: readonly unknown[]
+  [name: `${string}:1`]: [number]
+}
+const indexed = new EventBus<IndexedEvents>()
+indexed.emit('row:2', 'other')
+indexed.emit('row:1', 42)
+// @ts-expect-error the numeric key also matches the fixed suffix
+indexed.emit('row:1', 'wrong')
+// @ts-expect-error a matching suffix requires its payload
+indexed.emit('row:1')

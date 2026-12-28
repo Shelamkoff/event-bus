@@ -29,13 +29,21 @@ type SpecializedKeys<Key, All = Key> = Key extends unknown
 // Strip the catch-all string index first so nested patterns remain visible.
 type PatternKeys<T> = keyof { [K in keyof T as string extends K ? never : K]: T[K] } & keyof T & string
 
-// A prefix and suffix can match one key without either extending the other.
-// Joining them witnesses the overlap while leaving disjoint prefixes alone.
+// Joining whole templates misses restricted slots such as row:${number}
+// and ${string}:1. Try the fixed prefix with suffixes of the other key,
+// keeping only witnesses accepted by both original templates.
+type Prefix<S extends string, Out extends string = ''> = S extends `${infer Head}${infer Tail}`
+  ? {} extends Record<Head, unknown> ? Out : Prefix<Tail, `${Out}${Head}`>
+  : Out
+type Suffixes<S extends string, Out extends string = never> = S extends `${infer _}${infer Tail}`
+  ? Suffixes<Tail, Out | Tail> : Out
+type Witness<P extends string, K extends string> = `${P}${K}` | `${Prefix<P>}${Suffixes<K>}`
+
 type Crossings<P, K = P> = P extends string
   ? K extends string
     ? P extends K ? never
       : K extends P ? never
-      : [Extract<`${P}${K}` | `${K}${P}`, P & K>] extends [never] ? never : K
+      : [Extract<Witness<P, K> | Witness<K, P>, P & K>] extends [never] ? never : K
     : never
   : never
 type CheckedPatterns<T> = SpecializedKeys<PatternKeys<T>> | Crossings<Exclude<PatternKeys<T>, NamedKeys<T>>>
