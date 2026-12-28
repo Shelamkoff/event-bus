@@ -91,13 +91,12 @@ export class EventBus {
         const handler = subscription.handler
         const result = handler(...args)
         const then = (typeof result === 'object' || typeof result === 'function') ? result?.then : undefined
-        if (then === Promise.prototype.then) {
-          // Forwarding a fulfilled value into another resolver would inspect its then again.
-          Reflect.apply(then, result, [() => {}, rejectionReporter(event)])
-        } else if (typeof then === 'function') {
+        if (typeof then === 'function') {
           Promise.resolve({
             then(resolve, reject) {
-              Reflect.apply(then, result, [resolve, reject])
+              // Observe rejection only. Passing a fulfilled value to resolve
+              // would inspect it again, including for promises from iframes.
+              Reflect.apply(then, result, [() => resolve(), reject])
             },
           }).catch(rejectionReporter(event))
         }

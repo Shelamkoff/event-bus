@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 import { EventBus } from '../index.js'
 
 test('once runs at most once when an earlier listener emits recursively', () => {
@@ -306,19 +307,21 @@ test('asynchronous debug and error loggers cannot leak their rejected promises',
   assert.deepEqual(calls, ['debug', 'error', 'last', 'error'])
 })
 
-test('a fulfilled handler promise does not cause a second then lookup on its value', async t => {
-  const logger = t.mock.method(console, 'error', () => {})
-  const bus = new EventBus()
-  const value = {}
-  const ready = Promise.resolve(value)
-  bus.on('ready', () => ready)
-  bus.on('ready', () => {
-    Object.defineProperty(value, 'then', {
-      get() { throw new Error('fulfilled value was inspected again') },
+for (const realm of ['local', 'foreign']) {
+  test(`a fulfilled ${realm} handler promise does not cause a second then lookup on its value`, async t => {
+    const logger = t.mock.method(console, 'error', () => {})
+    const bus = new EventBus()
+    const value = {}
+    const ready = realm === 'local' ? Promise.resolve(value) : runInNewContext('Promise.resolve(value)', { value })
+    bus.on('ready', () => ready)
+    bus.on('ready', () => {
+      Object.defineProperty(value, 'then', {
+        get() { throw new Error('fulfilled value was inspected again') },
+      })
     })
-  })
 
-  bus.emit('ready')
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(logger.mock.callCount(), 0)
-})
+    bus.emit('ready')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(logger.mock.callCount(), 0)
+  })
+}
