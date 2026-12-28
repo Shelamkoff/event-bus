@@ -412,3 +412,36 @@ indexed.emit('row:1', 42)
 indexed.emit('row:1', 'wrong')
 // @ts-expect-error a matching suffix requires its payload
 indexed.emit('row:1')
+
+function emitRow<K extends `row:${number}`>(key: K) {
+  indexed.emit(key, 1)
+  // @ts-expect-error the key might still be row:1
+  indexed.emit(key, 'wrong')
+}
+interface ExtendedRows extends IndexedEvents {
+  [name: `event:${string}:done`]: [boolean]
+}
+const extendedRows = new EventBus<ExtendedRows>()
+function finishEvent<K extends `event:${string}:done`>(key: K) {
+  extendedRows.emit(key, true)
+  // @ts-expect-error the independent pattern retains its boolean payload
+  extendedRows.emit(key, 1)
+}
+
+interface CompletedRows {
+  [name: `row:${number}:done`]: readonly unknown[]
+  [name: `${string}:1:${string}`]: [number]
+}
+const completedRows = new EventBus<CompletedRows>()
+completedRows.emit('row:2:done', 'other')
+completedRows.emit('row:1:done', 1)
+// @ts-expect-error a numeric slot can also intersect in the middle of a key
+completedRows.emit('row:1:done', 'wrong')
+
+// Checking independent namespaces should not expand all pairs of suffixes.
+type Panel = `${0 | 1 | 2 | 3}${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`
+type PanelEvents = { [K in `panel:widget:${Panel}:metric:${number}:ready`]: [number] }
+const panels = new EventBus<PanelEvents>()
+panels.emit('panel:widget:00:metric:1:ready', 1)
+// @ts-expect-error a large set of independent templates must retain its payloads
+panels.emit('panel:widget:37:metric:1:ready', 'wrong')

@@ -36,13 +36,23 @@ type Prefix<S extends string, Out extends string = ''> = S extends `${infer Head
   ? {} extends Record<Head, unknown> ? Out : Prefix<Tail, `${Out}${Head}`>
   : Out
 type Suffixes<S extends string, Out extends string = never> = S extends `${infer _}${infer Tail}`
-  ? Suffixes<Tail, Out | Tail> : Out
-type Witness<P extends string, K extends string> = `${P}${K}` | `${Prefix<P>}${Suffixes<K>}`
+  ? string extends Tail ? Out : Suffixes<Tail, Out | Tail>
+  : Out
+type Witness<P extends string, K extends string> =
+  | `${P}${K}`
+  | `${Prefix<P>}${Suffixes<K>}`
+  // A restricted slot may also sit between two literals, as in row:${number}:done.
+  | `${Prefix<P>}${Prefix<Suffixes<K>>}${Suffixes<P>}`
+
+// Avoid expanding candidate strings for unrelated namespaces.
+type CompatiblePrefixes<P extends string, K extends string> =
+  P extends `${Prefix<K>}${string}` ? true : K extends `${Prefix<P>}${string}` ? true : false
 
 type Crossings<P, K = P> = P extends string
   ? K extends string
     ? P extends K ? never
       : K extends P ? never
+      : CompatiblePrefixes<P, K> extends false ? never
       : [Extract<Witness<P, K> | Witness<K, P>, P & K>] extends [never] ? never : K
     : never
   : never
@@ -84,19 +94,29 @@ type NamedCalls<
   [P in Keys]: [event: { [Q in Keys]: Events[P] extends Events[Q] ? Q : never }[Keys], ...args: Events[P]]
 }[Keys]
 
+// When a template accepts arbitrary arguments and a crossing requires a
+// tuple, that tuple is also safe for generic keys from the wider template.
+type SharedArgs<
+  Events,
+  Matches extends keyof Events,
+  Payload extends readonly unknown[] | undefined,
+  Common = CommonPayload<Events, Matches>,
+> = [Payload] extends [undefined]
+  ? { [Q in Matches]: [Events[Q]] extends [Common] ? EventArgs<Events, Q> : never }[Matches]
+  : [Payload] extends [Common] ? Exclude<Payload, undefined> : never
+
 // A template with a named override cannot promise the same payload
 // for every key. Crossings must also accept the template's arguments.
 type PatternCalls<
   Events,
   Payload extends readonly unknown[] | undefined = undefined,
-  Keys extends keyof Events = CheckedPatterns<Events>,
-> = {
-  [P in Keys]: [Extract<NamedKeys<Events>, P>] extends [never]
-    ? [Payload extends undefined ? Events[P] : Payload] extends [CommonPayload<Events, Extract<Keys, P> | Crossings<P, Keys>>]
-      ? [event: P, ...args: Payload extends undefined ? EventArgs<Events, P> : Payload]
-      : never
+  Keys extends keyof Events = Exclude<PatternKeys<Events>, NamedKeys<Events>>,
+  P extends Keys = Keys,
+> = P extends unknown
+  ? [Extract<NamedKeys<Events>, P>] extends [never]
+    ? [event: P, ...args: SharedArgs<Events, Extract<Keys, P> | Crossings<P, Keys>, Payload>]
     : never
-}[Keys]
+  : never
 
 // Keep each branch of a spread union paired with its own literal key.
 type LiteralCalls<Events, K extends keyof Events> = K extends string
