@@ -445,3 +445,32 @@ const panels = new EventBus<PanelEvents>()
 panels.emit('panel:widget:00:metric:1:ready', 1)
 // @ts-expect-error a large set of independent templates must retain its payloads
 panels.emit('panel:widget:37:metric:1:ready', 'wrong')
+
+// A listener of a shared channel must handle every variant, even when
+// the payload tuples are immutable.
+interface ChangeEvents {
+  changed: readonly [id: number] | readonly [id: string, label: string]
+}
+const changes = new EventBus<ChangeEvents>()
+function receiveChange(id: number | string, label?: string) {
+  return label ?? String(id)
+}
+changes.on('changed', receiveChange)
+changes.once('changed', receiveChange)
+changes.off('changed', receiveChange)
+// @ts-expect-error a listener must also accept the numeric variant
+changes.on('changed', (id: string, label: string) => {})
+
+function subscribe<T extends { [P in keyof T]: readonly unknown[] }, K extends keyof T & string>(
+  target: EventBus<T>, key: K, handler: (...args: T[K]) => void,
+) {
+  target.on(key, handler)
+  target.once(key, handler)
+  target.off(key, handler)
+  target.on(key, (...args) => { const payload: T[K] = args; void payload })
+}
+
+// Spreading an intersection can widen it to an array and lose its arity.
+type CombinedPayload = readonly [id: number, label: string] & readonly unknown[]
+const combined = new EventBus<{ selected: CombinedPayload }>()
+combined.on('selected', (...args: CombinedPayload) => { void args })

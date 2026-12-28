@@ -137,14 +137,18 @@ type ExplicitCall<Events, Spec, Values extends readonly unknown[]> =
       | (Values extends [Spec, ...infer V] ? V extends Events[Spec] ? Values : never : never)
     : never
 
+// Handlers receive a fresh argument list, even for readonly tuple unions.
+// Keep the original payload when spreading an intersection loses its arity.
+type HandlerArgs<T extends readonly unknown[]> = [...T] extends T ? [...T] : T
+
 export declare class EventBus<
   Events extends { [K in keyof Events]: readonly unknown[] } = Record<string, unknown[]>,
 > {
   constructor(options?: { debug?: boolean })
 
-  on<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): () => void
-  off<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): void
-  once<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): () => void
+  on<K extends keyof Events & string>(event: K, handler: (...args: HandlerArgs<Events[K]>) => void): () => void
+  off<K extends keyof Events & string>(event: K, handler: (...args: HandlerArgs<Events[K]>) => void): void
+  once<K extends keyof Events & string>(event: K, handler: (...args: HandlerArgs<Events[K]>) => void): () => void
   // One signature preserves inference when bind or assignment supplies a
   // concrete consumer. Overloads can erase the key and accept a wider tuple.
   emit<
