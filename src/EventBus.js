@@ -1,5 +1,25 @@
+// A stale disposer can outlive the bus. Capture only a detachable handle,
+// leaving active emit snapshots free to finish invoking their handlers.
+function disposer(handle) {
+  return () => handle.remove?.()
+}
+
+function reportError(event, error, async) {
+  try {
+    const kind = async ? 'async handler' : 'handler'
+    console.error(`[EventBus] Error in ${kind} for "${event}":`, error)
+  } catch {
+    // Reporting failures must not interrupt dispatch or reject the catch handler.
+  }
+}
+
+// A never-settling result must not own the bus or the dispatch snapshot.
+function rejectionReporter(event) {
+  return error => reportError(event, error, true)
+}
+
 export class EventBus {
-  /** @type {Map<string, Map<Function | symbol, { handler: Function, once: boolean, fired: boolean }>>} */
+  /** @type {Map<string, Map<Function | symbol, { handler: Function, once: boolean, fired: boolean, handle: { remove: Function | null } }>>} */
   #listeners = new Map()
 
   /** @type {boolean} */
@@ -70,12 +90,10 @@ export class EventBus {
             then(resolve, reject) {
               Reflect.apply(then, result, [resolve, reject])
             },
-          }).catch(error => {
-            this.#reportError(event, error, true)
-          })
+          }).catch(rejectionReporter(event))
         }
       } catch (error) {
-        this.#reportError(event, error, false)
+        reportError(event, error, false)
       }
     }
   }
@@ -83,10 +101,17 @@ export class EventBus {
   clear(event) {
     if (event !== undefined) {
       this.#assertEventName(event)
-      this.#listeners.delete(event)
+      this.#clearEvent(event)
     } else {
-      this.#listeners.clear()
+      for (const name of this.#listeners.keys()) this.#clearEvent(name)
     }
+  }
+
+  #clearEvent(event) {
+    const listeners = this.#listeners.get(event)
+    if (!listeners) return
+    for (const { handle } of listeners.values()) handle.remove = null
+    this.#listeners.delete(event)
   }
 
   has(event) {
@@ -104,28 +129,21 @@ export class EventBus {
     // Repeated on(event, sameHandler) shares one registration. once() is independent.
     let subscription = listeners.get(key)
     if (!subscription) {
-      subscription = { handler, once, fired: false }
+      const handle = { remove: () => this.#remove(event, key, subscription) }
+      subscription = { handler, once, fired: false, handle }
       listeners.set(key, subscription)
     }
 
     // Only the captured registration may be removed by this disposer.
-    return () => this.#remove(event, key, subscription)
+    return disposer(subscription.handle)
   }
 
   #remove(event, key, subscription) {
     const listeners = this.#listeners.get(event)
     if (!listeners || listeners.get(key) !== subscription) return
+    subscription.handle.remove = null
     listeners.delete(key)
     if (listeners.size === 0) this.#listeners.delete(event)
-  }
-
-  #reportError(event, error, async) {
-    try {
-      const kind = async ? 'async handler' : 'handler'
-      console.error(`[EventBus] Error in ${kind} for "${event}":`, error)
-    } catch {
-      // Reporting failures must not interrupt dispatch or reject the catch handler.
-    }
   }
 
   #assertEventName(event) {
