@@ -164,3 +164,61 @@ const numeric = new EventBus<Record<string, [number]>>()
 const sendString: (name: string, value: string) => void = numeric.emit.bind(numeric)
 // @ts-expect-error incompatible homogeneous maps must remain distinct
 const relayString: EventBus<Record<string, [string]>>['emit'] = numeric.emit
+
+interface PluginEvents {
+  [name: `plugin:${string}`]: readonly unknown[]
+  'plugin:progress': readonly [percentage: number]
+  'plugin:read': [(text: string) => void]
+  ready: []
+}
+const plugins = new EventBus<PluginEvents>()
+plugins.emit('ready')
+plugins.emit('plugin:progress', 20)
+plugins.emit('plugin:read', text => text.trim())
+plugins.emit('plugin:custom', 1, 'extra')
+const pluginKey: `plugin:${string}` = 'plugin:custom'
+plugins.emit(pluginKey, 'ok')
+// @ts-expect-error a matching template index does not erase the named tuple
+plugins.emit('plugin:progress', '20')
+// @ts-expect-error a known event requires its argument
+plugins.emit('plugin:progress')
+// @ts-expect-error extension events must match the prefix
+plugins.emit('other', true)
+
+interface CallbackEvents {
+  [name: string]: readonly unknown[]
+  [name: `fn:${string}`]: [(input: string) => void]
+}
+const callbacks = new EventBus<CallbackEvents>()
+callbacks.emit('fn:test', input => input.trim())
+callbacks.emit('custom', 1)
+// @ts-expect-error a patterned extension takes a callback
+callbacks.emit('fn:test', 1)
+// @ts-expect-error the callback is required
+callbacks.emit('fn:test')
+
+interface NumericPlugins {
+  'plugin:start': [1]
+  [name: `plugin:${string}`]: [number]
+  other: [number]
+}
+const numericPlugins = new EventBus<NumericPlugins>()
+// @ts-expect-error binding must preserve argument constraints
+const wrongBound: (name: string, value: string) => void = numericPlugins.emit.bind(numericPlugins)
+// @ts-expect-error an assigned emit must preserve argument constraints
+const wrongNamed: (name: 'other', value: string) => void = numericPlugins.emit
+
+// @ts-expect-error extension payloads cannot be assigned to an unrelated empty event
+const wrongPluginAssignment: (name: 'ready', extra: string) => void = plugins.emit
+
+const numericKey = Math.random() > 0.5 ? 'plugin:custom' : 'other'
+numericPlugins.emit(numericKey, 1)
+// @ts-expect-error a common payload must match every possible key
+numericPlugins.emit(numericKey, 'invalid')
+
+declare const openCall: ['plugin:custom', string] | ['ready']
+extensible.emit(...openCall)
+plugins.emit(...openCall)
+declare const badOpenCall: ['plugin:custom', string] | ['plugin:progress', string]
+// @ts-expect-error a spread extension cannot hide an invalid named payload
+plugins.emit(...badOpenCall)
