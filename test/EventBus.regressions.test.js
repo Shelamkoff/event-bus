@@ -366,3 +366,41 @@ test('a native rejection is observed even if the returned promise shadows then',
   assert.equal(logger.mock.callCount(), 1)
   assert.equal(logger.mock.calls[0].arguments[1], failure)
 })
+
+test('a foreign Promise subclass cannot hide its rejection behind an inherited then getter', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const failure = Error('rejected subclass')
+  const bus = new EventBus()
+  bus.on('x', () => runInNewContext(`
+    class Task extends Promise {
+      get then() { throw Error('then getter should not run') }
+    }
+    Task.reject(failure)
+  `, { failure }))
+
+  bus.emit('x')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(logger.mock.callCount(), 1)
+  assert.equal(logger.mock.calls[0].arguments[1], failure)
+})
+
+test('dynamic thenables only require one get even when the proxy refuses membership checks', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const failure = Error('proxy rejected')
+  const bus = new EventBus()
+  let reads = 0
+  bus.on('x', () => new Proxy({}, {
+    has() { throw Error('membership is unavailable') },
+    get(_, key) {
+      if (key !== 'then') return undefined
+      reads++
+      return (_, reject) => reject(failure)
+    },
+  }))
+
+  bus.emit('x')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reads, 1)
+  assert.equal(logger.mock.callCount(), 1)
+  assert.equal(logger.mock.calls[0].arguments[1], failure)
+})

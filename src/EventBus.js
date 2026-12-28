@@ -26,11 +26,16 @@ function rejectionReporter(event) {
 
 function observeResult(result, event) {
   if (result === null || (typeof result !== 'object' && typeof result !== 'function')) return
-  // A native promise can shadow its own then. Try the intrinsic before
-  // inspecting that property, but avoid throwing on ordinary return values.
-  const shadowed = Object.prototype.hasOwnProperty.call(result, 'then')
-  const inherited = shadowed ? undefined : result.then
-  if (!shadowed && typeof inherited !== 'function') return
+  // Native promises can override then on the instance or its prototype.
+  // Skip ordinary results without invoking a getter on a Promise subclass.
+  let declared = false
+  try { declared = 'then' in result } catch { /* Proxy membership can be unavailable. */ }
+  let dynamicThen
+  if (!declared) {
+    // A Proxy may supply a method dynamically through its get trap.
+    dynamicThen = result.then
+    if (typeof dynamicThen !== 'function') return
+  }
   const report = event === undefined ? () => {} : rejectionReporter(event)
   try {
     // The intrinsic recognizes native promises across realms. Forwarding
@@ -39,7 +44,7 @@ function observeResult(result, event) {
   } catch {
     // A custom thenable still needs full resolution, including adoption of
     // nested promises. Reuse its original then without reading it twice.
-    const then = shadowed ? result.then : inherited
+    const then = dynamicThen ?? result.then
     if (typeof then !== 'function') return
     Promise.resolve({
       then(resolve, reject) {
