@@ -41,6 +41,9 @@ export class EventBus {
 
   emit(event, ...args) {
     this.#assertEventName(event)
+    // A custom debug logger can change subscriptions or emit recursively.
+    const listeners = this.#listeners.get(event)
+    const snapshot = listeners && [...listeners]
     if (this.#debug) {
       try {
         console.log(`[EventBus] emit: ${event}`, ...args)
@@ -49,10 +52,8 @@ export class EventBus {
       }
     }
 
-    const listeners = this.#listeners.get(event)
-    if (!listeners) return
-
-    for (const [key, subscription] of [...listeners]) {
+    if (!snapshot) return
+    for (const [key, subscription] of snapshot) {
       if (subscription.once) {
         if (subscription.fired) continue
         subscription.fired = true

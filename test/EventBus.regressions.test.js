@@ -274,3 +274,20 @@ test('emit ignores then methods on boxed primitive returns', async () => {
     else Reflect.deleteProperty(Number.prototype, 'then')
   }
 })
+
+test('debug logging cannot replace listeners in the current dispatch snapshot', t => {
+  const bus = new EventBus({ debug: true })
+  const calls = []
+  bus.on('change', value => calls.push('old:' + value))
+  let first = true
+  t.mock.method(console, 'log', () => {
+    if (!first) return
+    first = false
+    bus.clear('change')
+    bus.on('change', value => calls.push('new:' + value))
+    bus.emit('change', 'nested')
+  })
+  bus.emit('change', 'outer')
+  bus.emit('change', 'next')
+  assert.deepEqual(calls, ['new:nested', 'old:outer', 'new:next'])
+})
