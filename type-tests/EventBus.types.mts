@@ -247,3 +247,49 @@ const scopedName = Math.random() > 0.5 ? 'plugin:other' : 'plugin:metric:fps'
 scoped.emit(scopedName, 60)
 // @ts-expect-error a union that may be a metric still requires a number
 scoped.emit(scopedName, 'bad')
+
+// @ts-expect-error a union that might be a metric cannot omit the payload
+scoped.emit(scopedName)
+// @ts-expect-error a union that might be a metric cannot take an extra argument
+scoped.emit(scopedName, 60, 30)
+function sendMetric<K extends `plugin:metric:${string}`>(key: K) {
+  scoped.emit(key, 60)
+}
+sendMetric('plugin:metric:fps')
+
+interface OpenPlugins extends ScopedPlugins {
+  [name: string]: readonly unknown[]
+}
+const openPlugins = new EventBus<OpenPlugins>()
+openPlugins.emit('other', 'value')
+openPlugins.emit('plugin:metric:fps', 60)
+// @ts-expect-error adding a string index must not erase a metric's arity
+openPlugins.emit('plugin:metric:fps')
+// @ts-expect-error a nested metric still accepts exactly one value
+openPlugins.emit('plugin:metric:fps', 60, 30)
+// @ts-expect-error a nested metric still requires a number
+openPlugins.emit('plugin:metric:fps', '60')
+
+interface MultiplePlugins {
+  [name: `plugin:${string}`]: unknown[]
+  [name: `plugin:metric:${string}`]: [number]
+  [name: `plugin:label:${string}`]: [string]
+  'plugin:metric:fixed': [0]
+  ready: []
+}
+const multiple = new EventBus<MultiplePlugins>()
+const possibleMetric = Math.random() > .5 ? 'plugin:metric:fixed' : 'plugin:metric:fps'
+multiple.emit(possibleMetric, 0)
+// @ts-expect-error a named metric only accepts zero
+multiple.emit(possibleMetric, 1)
+const maybeReady = Math.random() > .5 ? 'ready' : 'plugin:metric:fps'
+// @ts-expect-error the ready event has no payload
+multiple.emit(maybeReady, 1)
+// @ts-expect-error labels and metrics have incompatible payloads
+multiple.emit(Math.random() > .5 ? 'plugin:label:a' : 'plugin:metric:fps', 1)
+declare const messages: ['plugin:metric:fps', number] | ['plugin:label:x', string]
+multiple.emit(...messages)
+function sendLabel<K extends `plugin:label:${string}`>(key: K) {
+  multiple.emit(key, 'abc')
+}
+sendLabel('plugin:label:a')
