@@ -222,3 +222,28 @@ plugins.emit(...openCall)
 declare const badOpenCall: ['plugin:custom', string] | ['plugin:progress', string]
 // @ts-expect-error a spread extension cannot hide an invalid named payload
 plugins.emit(...badOpenCall)
+
+interface ScopedPlugins {
+  [name: `plugin:${string}`]: readonly unknown[]
+  [name: `plugin:metric:${string}`]: [number]
+}
+const scoped = new EventBus<ScopedPlugins>()
+scoped.emit('plugin:other', 'value')
+scoped.emit('plugin:metric:fps', 60)
+// @ts-expect-error a narrower template must retain its required numeric payload
+scoped.emit('plugin:metric:fps', '60')
+// @ts-expect-error a broad plugin index cannot make the metric optional
+scoped.emit('plugin:metric:fps')
+// @ts-expect-error a metric accepts exactly one value
+scoped.emit('plugin:metric:fps', 60, 30)
+declare const scopedCall: ['plugin:other', string] | ['plugin:metric:fps']
+// @ts-expect-error both branches of a spread must carry valid payloads
+scoped.emit(...scopedCall)
+function forwardScoped<K extends keyof ScopedPlugins>(key: K, ...args: ScopedPlugins[K]) {
+  scoped.emit(key, ...args)
+}
+forwardScoped('plugin:metric:fps', 60)
+const scopedName = Math.random() > 0.5 ? 'plugin:other' : 'plugin:metric:fps'
+scoped.emit(scopedName, 60)
+// @ts-expect-error a union that may be a metric still requires a number
+scoped.emit(scopedName, 'bad')

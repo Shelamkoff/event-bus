@@ -20,10 +20,22 @@ type CheckedCall<
 // an empty object, whereas a single named property is required.
 type NamedKeys<T> = keyof { [K in keyof T as {} extends Record<K, unknown> ? never : K]: T[K] } & keyof T & string
 
+// A named key or template may specialize another template. Test each key
+// against the remaining (broader or unrelated) signatures independently.
+type SpecializedKeys<Key, All = Key> = Key extends unknown
+  ? Key extends Exclude<All, Key> ? Key : never
+  : never
+
 // A template can itself specialize a broader string index.
 type OverlappingKeys<T> = string extends keyof T
   ? keyof { [K in keyof T as string extends K ? never : K]: T[K] } & keyof T & string
-  : Extract<NamedKeys<T>, Exclude<keyof T & string, NamedKeys<T>>>
+  : Extract<NamedKeys<T>, Exclude<keyof T & string, NamedKeys<T>>> | SpecializedKeys<keyof T & string>
+
+// Spreading an intersection of matching index signatures can widen a
+// fixed tuple to an array. Also check the original (unspread) payload.
+type CheckPayload<Events, Args> = Args extends [infer K extends keyof Events, ...infer Values]
+  ? Values extends Events[K] ? Args : never
+  : Args
 
 // Assignment and bind can instantiate a generic rest parameter as any.
 // Keep the full event signature in that case, and infer spread tuples otherwise.
@@ -37,6 +49,13 @@ export declare class EventBus<
   on<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): () => void
   off<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): void
   once<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): () => void
+  // Keep the payload intact for generic forwarding across nested patterns.
+  emit<K extends keyof Events & string, Payload extends Events[K]>(
+    event: K,
+    ...args: [SpecializedKeys<keyof Events & string>] extends [never]
+      ? never
+      : Events[K] & Payload & ([K, ...Payload] extends EventCall<Pick<Events, K>> ? unknown : never)
+  ): void
   emit(
     ...args: [OverlappingKeys<Events>] extends [never]
       ? EventCall<Events>
@@ -48,6 +67,7 @@ export declare class EventBus<
       : [event: K, ...args: Events[K]]
         & (IsAny<Args> extends true ? EventCall<Events> : Args)
         & CheckedCall<Events, Args>
+        & ([SpecializedKeys<keyof Events & string>] extends [never] ? unknown : CheckPayload<Events, Args>)
   ): void
   clear(event?: keyof Events & string): void
   has(event: keyof Events & string): boolean
