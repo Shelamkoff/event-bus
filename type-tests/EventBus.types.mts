@@ -82,3 +82,18 @@ loose.emit('anything', { payload: true })
 loose.on('anything', () => {})
 const record: EventMap = { arbitrary: ['value'] }
 void record
+
+// An immutable payload tuple describes the same emitted argument list.
+type FrozenEvents = { changed: readonly [id: string, value?: number], done: readonly [] }
+const frozen = new EventBus<FrozenEvents>()
+const receive = (id: string, value?: number) => { void id; void value }
+frozen.on('changed', receive)
+frozen.once('changed', receive)
+frozen.off('changed', receive)
+frozen.emit('changed', 'a', 1)
+frozen.emit('changed', 'a')
+frozen.emit('done')
+// @ts-expect-error immutable tuples still require the first argument
+frozen.emit('changed')
+// @ts-expect-error immutable tuples still check optional argument types
+frozen.emit('changed', 'a', false)

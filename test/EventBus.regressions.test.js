@@ -291,3 +291,17 @@ test('debug logging cannot replace listeners in the current dispatch snapshot', 
   bus.emit('change', 'next')
   assert.deepEqual(calls, ['new:nested', 'old:outer', 'new:next'])
 })
+
+test('asynchronous debug and error loggers cannot leak their rejected promises', async t => {
+  const bus = new EventBus({ debug: true })
+  const calls = []
+  t.mock.method(console, 'log', async () => { calls.push('debug'); throw Error('debug failed') })
+  t.mock.method(console, 'error', async () => { calls.push('error'); throw Error('report failed') })
+  bus.on('x', () => { throw Error('sync failure') })
+  bus.on('x', async () => { throw Error('async failure') })
+  bus.on('x', () => { calls.push('last') })
+  bus.emit('x')
+  assert.deepEqual(calls, ['debug', 'error', 'last'])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, ['debug', 'error', 'last', 'error'])
+})

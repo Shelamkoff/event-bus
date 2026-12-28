@@ -4,10 +4,16 @@ function disposer(handle) {
   return () => handle.remove?.()
 }
 
+// A host can replace console methods with asynchronous loggers. Their
+// failures must not be sent back through the same logger.
+function observeLog(result) {
+  if (result !== undefined) void Promise.resolve(result).catch(() => {})
+}
+
 function reportError(event, error, async) {
   try {
     const kind = async ? 'async handler' : 'handler'
-    console.error(`[EventBus] Error in ${kind} for "${event}":`, error)
+    observeLog(console.error(`[EventBus] Error in ${kind} for "${event}":`, error))
   } catch {
     // Reporting failures must not interrupt dispatch or reject the catch handler.
   }
@@ -66,7 +72,7 @@ export class EventBus {
     const snapshot = listeners && [...listeners]
     if (this.#debug) {
       try {
-        console.log(`[EventBus] emit: ${event}`, ...args)
+        observeLog(console.log(`[EventBus] emit: ${event}`, ...args))
       } catch {
         // A failing debug logger must not prevent dispatch.
       }
