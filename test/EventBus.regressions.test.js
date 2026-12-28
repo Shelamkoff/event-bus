@@ -305,3 +305,20 @@ test('asynchronous debug and error loggers cannot leak their rejected promises',
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(calls, ['debug', 'error', 'last', 'error'])
 })
+
+test('a fulfilled handler promise does not cause a second then lookup on its value', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const bus = new EventBus()
+  const value = {}
+  const ready = Promise.resolve(value)
+  bus.on('ready', () => ready)
+  bus.on('ready', () => {
+    Object.defineProperty(value, 'then', {
+      get() { throw new Error('fulfilled value was inspected again') },
+    })
+  })
+
+  bus.emit('ready')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(logger.mock.callCount(), 0)
+})
