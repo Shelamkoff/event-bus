@@ -24,6 +24,23 @@ function rejectionReporter(event) {
   return error => reportError(event, error, true)
 }
 
+function observeResult(result, then, event) {
+  const report = rejectionReporter(event)
+  try {
+    // The intrinsic recognizes native promises across realms. Forwarding
+    // their fulfillment into a resolver would inspect the value again.
+    Reflect.apply(Promise.prototype.then, result, [() => {}, report])
+  } catch {
+    // A custom thenable still needs full resolution, including adoption of
+    // nested promises. Reuse its original then without reading it twice.
+    Promise.resolve({
+      then(resolve, reject) {
+        Reflect.apply(then, result, [resolve, reject])
+      },
+    }).catch(report)
+  }
+}
+
 export class EventBus {
   /** @type {Map<string, Map<Function | symbol, { handler: Function, once: boolean, fired: boolean, handle: { remove: Function | null } }>>} */
   #listeners = new Map()
@@ -91,15 +108,7 @@ export class EventBus {
         const handler = subscription.handler
         const result = handler(...args)
         const then = (typeof result === 'object' || typeof result === 'function') ? result?.then : undefined
-        if (typeof then === 'function') {
-          Promise.resolve({
-            then(resolve, reject) {
-              // Observe rejection only. Passing a fulfilled value to resolve
-              // would inspect it again, including for promises from iframes.
-              Reflect.apply(then, result, [() => resolve(), reject])
-            },
-          }).catch(rejectionReporter(event))
-        }
+        if (typeof then === 'function') observeResult(result, then, event)
       } catch (error) {
         reportError(event, error, false)
       }

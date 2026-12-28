@@ -325,3 +325,17 @@ for (const realm of ['local', 'foreign']) {
     assert.equal(logger.mock.callCount(), 0)
   })
 }
+
+test('a custom thenable adopting a rejected promise still reports the nested rejection', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const failure = new Error('adopted promise failed')
+  const bus = new EventBus()
+  bus.on('nested', () => ({
+    then(resolve) { resolve(Promise.reject(failure)) },
+  }))
+
+  bus.emit('nested')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(logger.mock.callCount(), 1)
+  assert.equal(logger.mock.calls[0].arguments[1], failure)
+})
