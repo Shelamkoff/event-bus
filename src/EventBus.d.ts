@@ -51,26 +51,63 @@ type CommonPayload<Events, K extends keyof Events> = {
   [P in K]: (payload: Events[P]) => void
 }[K] extends (payload: infer Common) => void ? Common : never
 
-// A generic key constrained by a template can pass a fixed payload
-// accepted by the whole template, unless a named override takes priority.
-type MatchingNames<Events, Payload, Keys extends keyof Events = CheckedPatterns<Events>> = {
+// Spreading a tuple intersected with an index signature can erase its
+// arity. Recover each finite length separately. A variadic tuple with
+// a required prefix stays on the checked call path below.
+type FixedArgs<T extends readonly unknown[], N = T['length'], Args extends unknown[] = []> =
+  N extends number
+    ? number extends N
+      ? never
+      : Args['length'] extends N ? Args : FixedArgs<T, N, [...Args, T[Args['length']]]>
+    : never
+
+type EventArgs<Events, K extends keyof Events> = Events[K] extends infer T
+  ? T extends readonly unknown[]
+    ? [...T] extends T ? T : FixedArgs<T>
+    : never
+  : never
+
+// Group compatible names so a generic key can use a fixed payload
+// accepted by every member of its constraint.
+type NamedCalls<
+  Events extends { [K in keyof Events]: readonly unknown[] },
+  Keys extends keyof Events = NamedKeys<Events>,
+> = {
+  [P in Keys]: [event: { [Q in Keys]: Events[P] extends Events[Q] ? Q : never }[Keys], ...args: Events[P]]
+}[Keys]
+
+// A template with a named override cannot promise the same payload
+// for every key. Crossings must also accept the template's arguments.
+type PatternCalls<
+  Events,
+  Payload extends readonly unknown[] | undefined = undefined,
+  Keys extends keyof Events = CheckedPatterns<Events>,
+> = {
   [P in Keys]: [Extract<NamedKeys<Events>, P>] extends [never]
-    ? [Payload] extends [CommonPayload<Events, Extract<Keys, P> | Crossings<P, Keys>>] ? P : never
+    ? [Payload extends undefined ? Events[P] : Payload] extends [CommonPayload<Events, Extract<Keys, P> | Crossings<P, Keys>>]
+      ? [event: P, ...args: Payload extends undefined ? EventArgs<Events, P> : Payload]
+      : never
     : never
 }[Keys]
 
-// A generic forwarder carries a correlated key and payload. Validate
-// that pair before spreading the arguments can lose tuple length.
-type Forwarded<Events, K extends keyof Events, Payload> =
-  [K, Payload] extends { [P in K]: [P, Events[P]] }[K] ? Payload : never
+// Keep each branch of a spread union paired with its own literal key.
+type LiteralCalls<Events, K extends keyof Events> = K extends string
+  ? {} extends Record<K, unknown> ? never : [event: K, ...args: EventArgs<Events, K>]
+  : never
 
 type CheckPayload<Events, Args> = Args extends [infer K extends keyof Events, ...infer Values]
   ? Values extends CommonPayload<Events, K> ? Args : never
   : Args
 
-// Assignment and bind can instantiate a generic rest parameter as any.
-// Keep the full event signature in that case, and infer spread tuples otherwise.
-type IsAny<T> = 0 extends (1 & T) ? true : false
+// Older declarations accepted explicit payload or key/payload type
+// arguments for generic wrappers. Do not infer this form for ordinary calls.
+type Explicit<T> = [T][T extends unknown ? 0 : never]
+type ExplicitCall<Events, Spec, Values extends readonly unknown[]> =
+  Spec extends readonly unknown[] ? PatternCalls<Events, Spec>
+  : Spec extends keyof Events & string
+    ? (Values extends Events[Spec] ? [event: Spec, ...args: Values] : never)
+      | (Values extends [Spec, ...infer V] ? V extends Events[Spec] ? Values : never : never)
+    : never
 
 export declare class EventBus<
   Events extends { [K in keyof Events]: readonly unknown[] } = Record<string, unknown[]>,
@@ -80,29 +117,25 @@ export declare class EventBus<
   on<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): () => void
   off<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): void
   once<K extends keyof Events & string>(event: K, handler: (...args: Events[K]) => void): () => void
-  // Keep the payload intact for generic forwarding across nested patterns.
-  emit<K extends keyof Events & string, Payload extends Events[K]>(
-    event: K,
-    ...args: [CheckedPatterns<Events>] extends [never]
-      ? never
-      : Events[K] & (CommonPayload<Events, K> | Forwarded<Events, K, Payload>)
-  ): void
-  emit<Payload extends readonly unknown[]>(
-    event: MatchingNames<Events, Payload>,
-    ...args: Payload
-  ): void
-  emit(
-    ...args: [OverlappingKeys<Events>] extends [never]
-      ? EventCall<Events>
-      : EventCall<Pick<Events, NamedKeys<Events>>>
-  ): void
-  emit<K extends keyof Events & string, Args extends [K, ...Events[K]]>(
-    ...args: [OverlappingKeys<Events>] extends [never]
-      ? EventCall<Events>
-      : [event: K, ...args: Events[K]]
-        & (IsAny<Args> extends true ? EventCall<Events> : Args)
-        & CheckedCall<Events, Args>
-        & ([CheckedPatterns<Events>] extends [never] ? unknown : CheckPayload<Events, Args>)
+  // One signature preserves inference when bind or assignment supplies a
+  // concrete consumer. Overloads can erase the key and accept a wider tuple.
+  emit<
+    Spec extends (keyof Events & string) | readonly unknown[] | undefined = undefined,
+    Values extends readonly unknown[] = never,
+    K extends keyof Events & string = keyof Events & string,
+    Args extends [K, ...Events[K]] = [K, ...Events[K]],
+  >(
+    ...args: [Spec] extends [undefined]
+      ? [OverlappingKeys<Events>] extends [never]
+        ? EventCall<Events>
+        : ([event: K, ...args: Events[K]] & Args & CheckedCall<Events, Args>
+            & ([CheckedPatterns<Events>] extends [never] ? unknown : CheckPayload<Events, Args>))
+          // A generic forwarder carries the entire payload correlated with K.
+          | (Args & ([K, ...Events[K]] extends Args ? [event: K, ...args: Events[K]] : never))
+          | NamedCalls<Events>
+          | ([CheckedPatterns<Events>] extends [never] ? never : LiteralCalls<Events, K>)
+          | PatternCalls<Events>
+      : Explicit<ExplicitCall<Events, Spec, Values>>
   ): void
   clear(event?: keyof Events & string): void
   has(event: keyof Events & string): boolean

@@ -358,3 +358,45 @@ measured.emit('task:done', true)
 measured.emit(maybeCount, 1)
 // @ts-expect-error the narrower suffix must also accept the payload of a possible count
 measured.emit(maybeCount, true)
+
+// Assigning or binding an overloaded generic method can erase its type
+// parameters. A concrete consumer must still satisfy both signatures.
+// @ts-expect-error a detached count emitter requires a numeric value
+const badCountEmitter: (name: 'task:count', value: string) => void = tagged.emit
+// @ts-expect-error binding must also preserve the overlapping count constraint
+const badBoundCount: (name: 'task:count', value: string) => void = tagged.emit.bind(tagged)
+const emitTaggedCount: (name: 'task:count', value: number) => void = tagged.emit.bind(tagged)
+const emitTaskName: (name: 'task:name', value: string) => void = tagged.emit.bind(tagged)
+const compatible: (name: 'task:count', value: number) => void = tagged.emit
+declare const taggedMessages: ['task:count', number] | ['task:name', string]
+tagged.emit(...taggedMessages)
+
+interface FlexibleTasks {
+  [name: `task:${string}`]: readonly unknown[]
+  [name: `${string}:fn`]: [fn: (value: string) => number]
+  [name: `${string}:note`]: [title: string, priority?: number]
+  [name: `${string}:send`]: [topic: string, ...data: number[]]
+}
+const tasks = new EventBus<FlexibleTasks>()
+tasks.emit('task:fn', value => value.length)
+tasks.emit('task:note', 'title')
+tasks.emit('task:note', 'title', 1)
+tasks.emit('task:send', 'topic')
+tasks.emit('task:send', 'topic', 1, 2)
+// @ts-expect-error a rest tuple still requires its first argument
+tasks.emit('task:send')
+// @ts-expect-error the optional priority must be numeric
+tasks.emit('task:note', 'title', 'urgent')
+// @ts-expect-error all remaining arguments must be numeric
+tasks.emit('task:send', 'topic', 1, 'bad')
+declare const flexCall: ['task:custom', number] | ['task:note', string, number]
+tasks.emit(...flexCall)
+
+// Preserve both explicit type argument forms used by wrappers.
+scoped.emit<[number]>('plugin:metric:fps', 60)
+scoped.emit<'plugin:metric:fps', [number]>('plugin:metric:fps', 60)
+bus.emit<'ready', ['ready', string]>('ready', 'document')
+// @ts-expect-error a metric does not accept a string even with an explicit tuple
+scoped.emit<[string]>('plugin:metric:fps', '60')
+// @ts-expect-error an incompatible explicit key and payload must be rejected
+scoped.emit<'plugin:metric:fps', [string]>('plugin:metric:fps', '60')
