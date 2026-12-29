@@ -8,6 +8,7 @@ Small, synchronous, dependency-free event bus for browser and Node.js libraries.
 
 - ESM environment;
 - Node.js 20 or newer when used in Node.js;
+- TypeScript 5.4.5 or newer when using TypeScript (JavaScript consumers do not need TypeScript);
 - no runtime dependencies.
 
 ```bash
@@ -83,7 +84,7 @@ npm run check
 npm pack --dry-run
 ```
 
-`npm run check` runs the Node.js tests, strict TypeScript checks, and package build. GitHub Actions runs the same checks on Node.js 20, 22, and 24. The source version is defined in `package.json`; changing repository code does not publish a new npm release.
+`npm run check` runs the Node.js tests, strict TypeScript checks, package build, and the full type contract against the installed package on TypeScript 5.4.5 and 5.8.3. GitHub Actions runs the same checks on Node.js 20, 22, and 24. The source version is defined in `package.json`; changing repository code does not publish a new npm release.
 
 ## Repository demo
 
