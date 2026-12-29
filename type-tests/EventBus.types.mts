@@ -474,3 +474,64 @@ function subscribe<T extends { [P in keyof T]: readonly unknown[] }, K extends k
 type CombinedPayload = readonly [id: number, label: string] & readonly unknown[]
 const combined = new EventBus<{ selected: CombinedPayload }>()
 combined.on('selected', (...args: CombinedPayload) => { void args })
+combined.emit('selected', 1, 'one')
+// @ts-expect-error a tuple intersection still requires both fields
+combined.emit('selected', 1)
+// @ts-expect-error the tuple intersection retains the order of its fields
+combined.emit('selected', 'one', 1)
+// @ts-expect-error extra arguments do not belong to this event
+combined.emit('selected', 1, 'one', true)
+const correctSelection: (event: 'selected', id: number, label: string) => void = combined.emit
+// @ts-expect-error a bound emitter must still require the complete tuple
+const wrongSelection: (event: 'selected', id: number) => void = combined.emit.bind(combined)
+declare const selection: CombinedPayload
+combined.emit('selected', ...selection)
+const mixedPayloads = new EventBus<{
+  change: CombinedPayload | readonly [flag: boolean]
+  ready: [key: string, ...values: number[]]
+  save: readonly [id: number, name?: string] & readonly unknown[]
+}>()
+mixedPayloads.emit('change', true)
+mixedPayloads.emit('change', 1, 'one')
+// @ts-expect-error distribution over alternatives must preserve correlation
+mixedPayloads.emit('change', true, 'one')
+mixedPayloads.emit('save', 1)
+mixedPayloads.emit('save', 1, 'one')
+// @ts-expect-error the first field is required
+mixedPayloads.emit('save')
+mixedPayloads.emit('ready', 'data', 1, 2)
+// @ts-expect-error the variadic tuple retains its prefix
+mixedPayloads.emit('ready', 1)
+
+const selectionBus = new EventBus<{
+  selected: CombinedPayload
+  ok: [string]
+  next: [string]
+}>()
+declare const matchingKey: 'ok' | 'next'
+selectionBus.emit('selected', ...selection)
+selectionBus.emit(matchingKey, 'ok')
+// @ts-expect-error a second key does not relax tuple arity
+selectionBus.emit('selected', 1)
+// @ts-expect-error a second key does not relax tuple order
+selectionBus.emit('selected', 'one', 1)
+// @ts-expect-error unrelated names cannot use this payload
+selectionBus.emit('ok', 1, 'one')
+declare const wrongSelectionKey: 'selected' | 'ok'
+// @ts-expect-error incompatible names must be narrowed
+selectionBus.emit(wrongSelectionKey, 'ok')
+declare const eitherSelection: 'first' | 'second'
+const pairedSelections = new EventBus<{ first: CombinedPayload, second: CombinedPayload }>()
+pairedSelections.emit(eitherSelection, 1, 'one')
+pairedSelections.emit('second', ...selection)
+// @ts-expect-error a shared payload still requires both fields
+pairedSelections.emit(eitherSelection, 1)
+
+const openSelection = new EventBus<{ [key: string]: readonly unknown[], selected: CombinedPayload }>()
+openSelection.emit('selected', 1, 'one')
+openSelection.emit('other', 1)
+openSelection.emit('selected', ...selection)
+// @ts-expect-error an open index must not hide a missing label
+openSelection.emit('selected', 1)
+// @ts-expect-error an open index must not erase the order of the fields
+openSelection.emit('selected', 'one', 1)

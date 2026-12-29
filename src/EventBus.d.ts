@@ -10,10 +10,12 @@ type EventCall<Events extends { [K in keyof Events]: readonly unknown[] }> = {
 type CheckedCall<
   Events extends { [K in keyof Events]: readonly unknown[] },
   Args extends { 0: keyof Events & string },
-  Allowed = EventCall<Pick<Events, Args[0]>>,
+  Allowed = {
+    [K in Args[0]]: [event: K, ...args: CallArgs<Events[K]>]
+  }[Args[0]],
 > =
   [Args] extends [Allowed] ? unknown : {
-    [K in Args[0]]: (...args: [Args[0], ...Events[K]]) => void
+    [K in Args[0]]: (...args: [Args[0], ...CallArgs<Events[K]>]) => void
   }[Args[0]] extends (...args: infer Common) => void ? Common : never
 
 // An index signature (including a template like plugin:${string}) accepts
@@ -85,13 +87,25 @@ type EventArgs<Events, K extends keyof Events> = Events[K] extends infer T
     : never
   : never
 
+// Only finite tuple intersections need rebuilding. Preserve variadic
+// payloads and distribute over unions before reading the tuple positions.
+type CallArgs<T extends readonly unknown[]> = T extends unknown
+  ? number extends T['length'] ? T : [...T] extends T ? T : FixedArgs<T>
+  : never
+
+// Route these maps through the correlated call checks. Unmodified tuples
+// still take the simple EventCall path used by generic forwarders.
+type WidenedKeys<Events extends { [K in keyof Events]: readonly unknown[] }> = {
+  [K in keyof Events & string]: [...Events[K]] extends Events[K] ? never : K
+}[keyof Events & string]
+
 // Group compatible names so a generic key can use a fixed payload
 // accepted by every member of its constraint.
 type NamedCalls<
   Events extends { [K in keyof Events]: readonly unknown[] },
   Keys extends keyof Events = NamedKeys<Events>,
 > = {
-  [P in Keys]: [event: { [Q in Keys]: Events[P] extends Events[Q] ? Q : never }[Keys], ...args: Events[P]]
+  [P in Keys]: [event: { [Q in Keys]: Events[P] extends Events[Q] ? Q : never }[Keys], ...args: CallArgs<Events[P]>]
 }[Keys]
 
 // When a template accepts arbitrary arguments and a crossing requires a
@@ -158,7 +172,7 @@ export declare class EventBus<
     Args extends [K, ...Events[K]] = [K, ...Events[K]],
   >(
     ...args: [Spec] extends [undefined]
-      ? [OverlappingKeys<Events>] extends [never]
+      ? [OverlappingKeys<Events> | WidenedKeys<Events>] extends [never]
         ? EventCall<Events>
         : ([event: K, ...args: Events[K]] & Args & CheckedCall<Events, Args>
             & ([CheckedPatterns<Events>] extends [never] ? unknown : CheckPayload<Events, Args>))
