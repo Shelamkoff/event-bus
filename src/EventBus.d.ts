@@ -164,6 +164,28 @@ type ExplicitCall<Events, Spec, Values extends readonly unknown[]> =
       | (Values extends [Spec, ...infer V] ? V extends Events[Spec] ? Values : never : never)
     : never
 
+// When TypeScript widens a spread tuple intersection to an array, it has
+// no fixed index 0. An empty call has no index 0 either, but its indexOf
+// takes never. Probe that parameter without imposing a minimum element
+// type on narrower spreads. The array itself still checks every element.
+type ExplicitSpread<T extends readonly unknown[]> = T extends unknown
+  ? number extends T['length'] ? never : [...T] extends T ? never
+    : [...T] & { 0?: never; indexOf: (value: any) => number }
+  : never
+
+// NoInfer keeps the payload separate from the key during tuple expansion.
+// Keep the original generic forwarding forms for all other calls.
+type ExplicitArgs<
+  Events, Spec, Values extends readonly unknown[],
+  Spread extends readonly unknown[] = ExplicitSpread<Values>,
+  Fallback = Explicit<ExplicitCall<Events, Spec, Values>>,
+> = [Spread] extends [never] ? Fallback
+  : Spec extends keyof Events & string
+    ? [Values] extends [Events[Spec]]
+      ? [event: Explicit<Spec>, ...args: NoInfer<CallArgs<Values> | Spread>]
+      : Fallback
+    : Fallback
+
 // Handlers receive a fresh argument list, even for readonly tuple unions.
 // Keep the original payload when spreading an intersection loses its arity.
 type HandlerArgs<T extends readonly unknown[]> = [...T] extends T ? [...T] : T
@@ -195,7 +217,7 @@ export declare class EventBus<
           | NamedCalls<Events>
           | ([CheckedPatterns<Events>] extends [never] ? never : LiteralCalls<Events, K>)
           | PatternCalls<Events>
-      : Explicit<ExplicitCall<Events, Spec, Values>>
+      : ExplicitArgs<Events, Spec, Values>
   ): void
   clear(event?: keyof Events & string): void
   has(event: keyof Events & string): boolean

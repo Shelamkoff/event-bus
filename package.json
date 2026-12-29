@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "types@<5.4": "./dist/legacy.d.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },

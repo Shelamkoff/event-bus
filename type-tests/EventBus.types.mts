@@ -553,3 +553,27 @@ combined.emit<'selected', CombinedPayload>('selected', 1, 'one')
 combined.emit<'selected', CombinedPayload>('selected', 1)
 // @ts-expect-error explicit arguments must preserve field order
 combined.emit<'selected', CombinedPayload>('selected', 'one', 1)
+combined.emit<'selected', CombinedPayload>('selected', ...selection)
+// @ts-expect-error a spread-compatible signature still requires the payload
+combined.emit<'selected', CombinedPayload>('selected')
+// @ts-expect-error extra explicit arguments cannot be accepted by the spread form
+combined.emit<'selected', CombinedPayload>('selected', 1, 'one', 2)
+type ExplicitChange = CombinedPayload | readonly [flag: boolean]
+mixedPayloads.emit<'change', ExplicitChange>('change', ...selection)
+mixedPayloads.emit<'change', ExplicitChange>('change', true)
+declare const singleSelection: readonly [id: 1, label: 'one'] & readonly unknown[]
+combined.emit<'selected', CombinedPayload>('selected', ...singleSelection)
+type MaybeLabel = readonly [id: number, label?: string] & readonly unknown[]
+declare const idOnly: readonly [id: number] & readonly unknown[]
+new EventBus<{ selected: MaybeLabel }>().emit<'selected', MaybeLabel>('selected', ...idOnly)
+
+openSelection.emit<'selected', CombinedPayload>('selected', ...selection)
+// @ts-expect-error a spread of the wrong element type is still invalid
+combined.emit<'selected', CombinedPayload>('selected', ...[true, false])
+
+class SelectionBus extends EventBus<{ selected: CombinedPayload }> {
+  select(payload: CombinedPayload) {
+    super.emit<'selected', CombinedPayload>('selected', ...payload)
+  }
+}
+new SelectionBus().select(selection)
