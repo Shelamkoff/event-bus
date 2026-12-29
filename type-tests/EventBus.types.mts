@@ -577,3 +577,22 @@ class SelectionBus extends EventBus<{ selected: CombinedPayload }> {
   }
 }
 new SelectionBus().select(selection)
+
+// Explicit generic forwarding must preserve the same matching-key
+// constraints as inferred emits, even when the key is a broad template.
+coordinates.emit<`row:${number}:${number}`, [1]>(coordinate, 1)
+// @ts-expect-error a dynamic coordinate may have the reserved suffix
+coordinates.emit<`row:${number}:${number}`, [number]>(coordinate, 2)
+// @ts-expect-error an explicit wide key must not hide a matching suffix
+coordinates.emit<`row:${number}:${number}`, [number]>('row:2:1', 2)
+interface NumberedRows {
+  [name: `row:${number}`]: readonly unknown[]
+  'row:1': [number]
+}
+const numberedRows = new EventBus<NumberedRows>()
+declare const numberedRow: `row:${number}`
+numberedRows.emit<`row:${number}`, [number]>(numberedRow, 1)
+// @ts-expect-error a named override is required for a broad numeric key
+numberedRows.emit<`row:${number}`, [string]>(numberedRow, 'wrong')
+// @ts-expect-error a named override cannot be bypassed explicitly
+numberedRows.emit<`row:${number}`, [string]>('row:1', 'wrong')

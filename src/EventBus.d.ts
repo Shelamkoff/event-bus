@@ -157,11 +157,22 @@ type CheckPayload<Events, Args, Keys extends keyof Events = PatternKeys<Events>>
 // Older declarations accepted explicit payload or key/payload type
 // arguments for generic wrappers. Do not infer this form for ordinary calls.
 type Explicit<T> = [T][T extends unknown ? 0 : never]
+// Explicit broad keys must obey matching named overrides and crossing
+// patterns just like inferred calls. Keep named keys separate: unioning
+// a literal with its broader template would erase the named constraint.
+type ExplicitPayload<Events, K extends keyof Events> =
+  [OverlappingKeys<Events>] extends [never] ? Events[K] :
+  {} extends Record<K, unknown>
+    ? Events[K] & CommonPayload<Events, Extract<NamedKeys<Events>, K>> &
+      CommonPayload<Events, Extract<PatternKeys<Events>, K> |
+        Crossings<Extract<PatternKeys<Events>, K>, PatternKeys<Events>>>
+    : Events[K]
+
 type ExplicitCall<Events, Spec, Values extends readonly unknown[]> =
   Spec extends readonly unknown[] ? PatternCalls<Events, Spec>
   : Spec extends keyof Events & string
-    ? (Values extends Events[Spec] ? [event: Spec, ...args: CallArgs<Values>] : never)
-      | (Values extends [Spec, ...infer V] ? V extends Events[Spec] ? Values : never : never)
+    ? (Values extends ExplicitPayload<Events, Spec> ? [event: Spec, ...args: CallArgs<Values>] : never)
+      | (Values extends [Spec, ...infer V] ? V extends ExplicitPayload<Events, Spec> ? Values : never : never)
     : never
 
 // When TypeScript widens a spread tuple intersection to an array, it has
@@ -181,7 +192,7 @@ type ExplicitArgs<
   Fallback = Explicit<ExplicitCall<Events, Spec, Values>>,
 > = [Spread] extends [never] ? Fallback
   : Spec extends keyof Events & string
-    ? [Values] extends [Events[Spec]]
+    ? [Values] extends [ExplicitPayload<Events, Spec>]
       ? [event: Explicit<Spec>, ...args: NoInfer<CallArgs<Values> | Spread>]
       : Fallback
     : Fallback
