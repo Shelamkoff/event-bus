@@ -56,8 +56,11 @@ type Witness<P extends string, K extends string> =
 type CompatiblePrefixes<P extends string, K extends string> =
   P extends `${Prefix<K>}${string}` ? true : K extends `${Prefix<P>}${string}` ? true : false
 
+// A crossing may contain a fixed segment from the other pattern between
+// two later fixed segments of the first pattern.
 type LaterWitness<P extends string, K extends string> =
-  `${Exclude<SlotPrefixes<P>, Prefix<P>>}${Suffixes<K>}`
+  | `${Exclude<SlotPrefixes<P>, Prefix<P>>}${Suffixes<K>}`
+  | `${Exclude<SlotPrefixes<P>, Prefix<P>>}${Prefix<Suffixes<K>>}${Suffixes<P>}`
 
 type Crossings<P, K = P, LaterOnly extends boolean = false> = P extends string
   ? K extends string

@@ -438,6 +438,27 @@ completedRows.emit('row:1:done', 1)
 // @ts-expect-error a numeric slot can also intersect in the middle of a key
 completedRows.emit('row:1:done', 'wrong')
 
+// Fixed slots from both patterns can interleave beyond their first dynamic key.
+type InterleavedRow = `row:${number}:1:${number}:3:${number}:done`
+type MeasuredRow = `row:${number}:${number}:2:${number}:${number}:done`
+type InterleavedEvents = Record<InterleavedRow, readonly unknown[]> & Record<MeasuredRow, [number]>
+const interleaved = new EventBus<InterleavedEvents>()
+interleaved.emit('row:4:1:7:3:5:done', 'other')
+interleaved.emit('row:4:7:2:8:5:done', 1)
+interleaved.emit('row:4:1:2:3:5:done', 1)
+interleaved.emit<'row:4:1:7:3:5:done', [string]>('row:4:1:7:3:5:done', 'other')
+// @ts-expect-error a key matching both patterns requires the numeric payload
+interleaved.emit('row:4:1:2:3:5:done', 'wrong')
+// @ts-expect-error the matching numeric payload is required
+interleaved.emit('row:4:1:2:3:5:done')
+// @ts-expect-error an explicit broad key cannot bypass the matching pattern
+interleaved.emit<InterleavedRow, [string]>('row:4:1:2:3:5:done', 'wrong')
+declare const possibleInterleaved: InterleavedRow
+interleaved.emit(possibleInterleaved, 1)
+interleaved.emit<InterleavedRow, [number]>(possibleInterleaved, 1)
+// @ts-expect-error an unresolved row name can also match the numeric pattern
+interleaved.emit(possibleInterleaved, 'wrong')
+
 // Checking independent namespaces should not expand all pairs of suffixes.
 type Panel = `${0 | 1 | 2 | 3}${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`
 type PanelEvents = { [K in `panel:widget:${Panel}:metric:${number}:ready`]: [number] }
