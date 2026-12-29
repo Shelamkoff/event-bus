@@ -838,3 +838,38 @@ const differentSubscriptions = new EventBus<{
 differentSubscriptions.on(optionalKey, (id: number | string, label?: string | boolean) => { void [id, label] })
 // @ts-expect-error a heterogeneous key still needs a callback valid for both branches
 differentSubscriptions.on(optionalKey, (id: number, label?: string) => {})
+
+// Handlers are called detached, without the object or bus as a receiver.
+// A callback requiring an explicit receiver must be bound before registration.
+const receiverBus = new EventBus<{ update: [value: number], done: [] }>()
+const receiver = {
+  value: 0,
+  update(this: { value: number }, value: number) {
+    this.value = value
+  },
+  implicit(value: number) {
+    return value * 2
+  },
+}
+// @ts-expect-error a detached handler cannot require an object receiver
+receiverBus.on('update', receiver.update)
+// @ts-expect-error once has the same detached invocation contract
+receiverBus.once('update', receiver.update)
+const boundReceiverRegistration = receiverBus.on.bind(receiverBus)
+// @ts-expect-error binding the bus method does not bind its callback
+boundReceiverRegistration('update', receiver.update)
+const boundReceiver = receiver.update.bind(receiver)
+receiverBus.on('update', boundReceiver)
+receiverBus.once('update', boundReceiver)
+receiverBus.off('update', boundReceiver)
+receiverBus.off('update', receiver.update)
+receiverBus.on('update', value => { receiver.value = value })
+receiverBus.once('update', function (this: void, value) { receiver.value = value })
+receiverBus.on('update', function (this: undefined, value) { receiver.value = value })
+receiverBus.once('update', function (this: unknown, value) { receiver.value = value })
+// A method with no explicit receiver requirement follows normal TS assignability.
+receiverBus.on('update', receiver.implicit)
+receiverBus.once('done', function () {
+  const absentReceiver: undefined = this
+  void absentReceiver
+})

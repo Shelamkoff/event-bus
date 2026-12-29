@@ -60,6 +60,8 @@ Event names must be non-empty strings. Invalid event names and non-function hand
 
 `emit()` invokes listeners **synchronously** in registration order and returns `void`. A dispatch takes a stable snapshot: changing subscriptions during the dispatch does not alter that snapshot. In particular, removing a listener does not cancel its invocation if it was already included. Subsequent emissions, including nested ones, use the updated subscription set.
 
+Handlers are invoked without a receiver. If an object method needs its `this` value, bind it before registration and keep that bound function if you use `off()`.
+
 Each `once()` registration is independent. It is marked as consumed **before** its callback runs; recursive and nested emissions cannot invoke the same one-time registration twice.
 
 Errors are isolated per handler:

@@ -279,9 +279,9 @@ export declare class EventBus<
 > {
   constructor(options?: { debug?: boolean })
 
-  on<K extends keyof Events & string>(event: K, handler: (...args: HandlerArgs<Events[K]>) => void): () => void
+  on<K extends keyof Events & string>(event: K, handler: (this: undefined, ...args: HandlerArgs<Events[K]>) => void): () => void
   off<K extends keyof Events & string>(event: K, handler: (...args: HandlerArgs<Events[K]>) => void): void
-  once<K extends keyof Events & string>(event: K, handler: (...args: HandlerArgs<Events[K]>) => void): () => void
+  once<K extends keyof Events & string>(event: K, handler: (this: undefined, ...args: HandlerArgs<Events[K]>) => void): () => void
   // One signature preserves inference when bind or assignment supplies a
   // concrete consumer. Overloads can erase the key and accept a wider tuple.
   emit<

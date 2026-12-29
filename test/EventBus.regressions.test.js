@@ -404,3 +404,20 @@ test('dynamic thenables only require one get even when the proxy refuses members
   assert.equal(logger.mock.callCount(), 1)
   assert.equal(logger.mock.calls[0].arguments[1], failure)
 })
+
+test('explicitly bound handlers retain their receiver and remain removable by identity', () => {
+  const bus = new EventBus()
+  const receiver = {
+    values: [],
+    handle(value) { this.values.push(value) },
+  }
+  const callback = receiver.handle.bind(receiver)
+  bus.on('change', callback)
+  bus.once('change', callback)
+  bus.emit('change', 1)
+  bus.emit('change', 2)
+  bus.off('change', callback)
+  bus.emit('change', 3)
+  assert.deepEqual(receiver.values, [1, 1, 2])
+  assert.equal(bus.has('change'), false)
+})
