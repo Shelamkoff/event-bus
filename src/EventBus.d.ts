@@ -172,6 +172,20 @@ type FiniteNamedCalls<Events, Keys extends keyof Events = NamedKeys<Events>, Pay
     ? [event: { [Q in Keys]: Payload extends Events[Q] ? Q : never }[Keys], ...args: CallArgs<Payload>]
     : never
 
+type FiniteCalls<Events extends { [K in keyof Events]: readonly unknown[] }> = EventCall<Events> | FiniteNamedCalls<Events>
+
+// Keep the full inferred tuple constrained by the existing correlated call
+// union. These optional positional hints provide contextual types without
+// requiring a generic forwarder to match an unresolved variadic tuple.
+type TupleIndices<T extends readonly unknown[]> = T extends unknown ? Extract<keyof T, `${number}`> : never
+type NextIndex<N extends number, A extends unknown[] = []> = A['length'] extends N
+  ? [...A, unknown]['length'] : NextIndex<N, [...A, unknown]>
+type ContextHints<Events extends { [K in keyof Events]: readonly unknown[] }, K extends keyof Events & string> =
+  { 0: K } & {
+    [P in TupleIndices<Events[keyof Events & string]> as P extends `${infer N extends number}` ? NextIndex<N> : never]?:
+      Events[K][P extends `${infer N extends number}` ? N : never]
+  }
+
 // When a template accepts arbitrary arguments and a crossing requires a
 // tuple, that tuple is also safe for generic keys from the wider template.
 type SharedArgs<
@@ -268,10 +282,13 @@ export declare class EventBus<
     Values extends readonly unknown[] = never,
     K extends keyof Events & string = keyof Events & string,
     Args extends [K, ...Events[K]] = [K, ...Events[K]],
+    FiniteArgs extends FiniteCalls<Events> = FiniteCalls<Events>,
   >(
     ...args: [Spec] extends [undefined]
       ? [OverlappingKeys<Events> | WidenedKeys<Events>] extends [never]
-        ? EventCall<Events> | FiniteNamedCalls<Events>
+        ? [Exclude<keyof Events & string, NamedKeys<Events>>] extends [never]
+          ? FiniteArgs & ContextHints<Events, K>
+          : FiniteCalls<Events>
         : ([event: K, ...args: Events[K]] & Args & CheckedCall<Events, Args>
             & ([CheckedPatterns<Events>] extends [never] ? unknown : CheckPayload<Events, Args>))
           // A generic forwarder carries the entire payload correlated with K.

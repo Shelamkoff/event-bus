@@ -717,3 +717,87 @@ finiteContext.emit('inspect', value => {
   // @ts-expect-error a contextual callback still receives a number
   value.toUpperCase()
 })
+
+// A finite map can expose several different callback payload signatures.
+// The selected literal key must supply the callback's contextual type.
+const callbackPayloads = new EventBus<{
+  number: [(value: number) => string]
+  text: [(value: string) => number]
+}>()
+callbackPayloads.emit('number', value => {
+  // @ts-expect-error number callback cannot receive a string
+  value.toUpperCase()
+  return value.toFixed()
+})
+callbackPayloads.emit('text', value => {
+  // @ts-expect-error text callback cannot receive a number
+  value.toFixed()
+  return value.length
+})
+const dispatchCallback = callbackPayloads.emit.bind(callbackPayloads)
+dispatchCallback('number', value => value.toFixed())
+// @ts-expect-error a bound dispatcher keeps the original callback type
+dispatchCallback('text', (value: number) => value)
+declare const callbackKey: 'number' | 'text'
+// A separately typed callback accepted by both branches remains valid.
+declare const sharedCallback: (value: string | number) => never
+callbackPayloads.emit(callbackKey, sharedCallback)
+// @ts-expect-error a union cannot receive a callback valid for only one key
+callbackPayloads.emit(callbackKey, (value: number) => value.toFixed())
+declare const callbackCall: ['number', (value: number) => string] | ['text', (value: string) => number]
+callbackPayloads.emit(...callbackCall)
+declare const invalidCallbackCall: ['number', (value: string) => number] | ['text', (value: string) => number]
+// @ts-expect-error each branch of a spread must preserve callback correlation
+callbackPayloads.emit(...invalidCallbackCall)
+
+
+const multiCallbacks = new EventBus<{
+  a: [number, (value: number) => string], b: [number, (value: number) => string], c: [string, (value: string) => number],
+}>()
+function forwardCompatible<K extends 'a' | 'b'>(key: K) {
+  multiCallbacks.emit(key, 1, (value: number) => value.toFixed())
+  multiCallbacks.emit(key, 1, value => value.toFixed())
+}
+multiCallbacks.emit('a', 1, value => {
+  // @ts-expect-error a numeric callback cannot assume string
+  value.toUpperCase()
+  return value.toFixed()
+})
+multiCallbacks.emit('c', 'sample', value => {
+  // @ts-expect-error text callback cannot assume number
+  value.toFixed()
+  return value.length
+})
+const multiBound = multiCallbacks.emit.bind(multiCallbacks)
+multiBound('a', 1, value => value.toFixed())
+// @ts-expect-error preserve correlation of bound non-leading callback
+multiBound('a', 1, (value: string) => value.length)
+
+// Optional argument hints do not widen the original full-call constraint,
+// including explicitly assigned dispatchers and variadic callbacks.
+const commonDispatcher: (event: 'number' | 'text', cb: (value: string | number) => never) => void = dispatchCallback
+// @ts-expect-error a bound dispatcher cannot assume only the numeric branch
+const badUnionDispatcher: (event: 'number' | 'text', cb: (value: number) => string) => void = dispatchCallback
+// @ts-expect-error an unbound dispatcher cannot assume only the string branch
+const badUnionUnbound: (event: 'number' | 'text', cb: (value: string) => number) => void = callbackPayloads.emit
+
+const restCallbacks = new EventBus<{
+  a: [number, ...((value: number) => string)[]], b: [string, ...((value: string) => number)[]],
+}>()
+restCallbacks.emit('a', 1, value => {
+  // @ts-expect-error a number callback cannot assume string
+  value.toUpperCase()
+  return value.toFixed()
+}, value => value.toFixed())
+restCallbacks.emit('b', 'test', value => {
+  // @ts-expect-error a string callback cannot assume number
+  value.toFixed()
+  return value.length
+}, value => value.length)
+const variadicCallbacks = new EventBus<{
+  a: ((value: number) => string)[], b: ((value: string) => number)[],
+}>()
+variadicCallbacks.emit('a', value => value.toFixed(), value => value.toFixed())
+variadicCallbacks.emit('b', value => value.length, value => value.length)
+// @ts-expect-error variadic callbacks preserve the selected key
+variadicCallbacks.emit('a', (value: string) => value.length)
