@@ -675,3 +675,45 @@ numberedRows.emit<`row:${number}`, [number]>(numberedRow, 1)
 numberedRows.emit<`row:${number}`, [string]>(numberedRow, 'wrong')
 // @ts-expect-error a named override cannot be bypassed explicitly
 numberedRows.emit<`row:${number}`, [string]>('row:1', 'wrong')
+
+// A finite map can expose more compatible named keys than TypeScript's
+// discriminated tuple-union assignment can decompose at one call site.
+type ChannelDigit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+type MetricChannel = `metric:${ChannelDigit}${ChannelDigit}:updated`
+type MetricEvents = Record<MetricChannel, readonly [value: number, label?: string]>
+  & { ready: readonly [] }
+const metrics = new EventBus<MetricEvents>()
+declare const metricChannel: MetricChannel
+metrics.emit(metricChannel, 1)
+metrics.emit(metricChannel, 1, 'sample')
+metrics.emit('metric:77:updated', 1)
+// @ts-expect-error a compatible name union still requires its payload
+metrics.emit(metricChannel)
+// @ts-expect-error the large compatible union cannot widen the payload
+metrics.emit(metricChannel, 'bad')
+// @ts-expect-error the optional field is still a string
+metrics.emit(metricChannel, 1, false)
+declare const maybeMetricOrReady: MetricChannel | 'ready'
+// @ts-expect-error a union that can be a payload-free event cannot be emitted with a metric payload
+metrics.emit(maybeMetricOrReady, 1)
+// @ts-expect-error the ready branch cannot make a metric's value optional
+metrics.emit(maybeMetricOrReady)
+
+const variants = new EventBus<{
+  variant: readonly [number] | readonly [string], numeric: [number], text: [string]
+}>()
+declare const numericVariant: 'variant' | 'numeric'
+declare const textVariant: 'variant' | 'text'
+variants.emit(numericVariant, 1)
+variants.emit(textVariant, 'label')
+// @ts-expect-error every key in the group must accept the chosen alternative
+variants.emit(numericVariant, 'wrong')
+// @ts-expect-error a numeric alternative cannot be sent to a text channel
+variants.emit(textVariant, 1)
+
+const finiteContext = new EventBus<{ ready: [], inspect: [(value: number) => void] }>()
+finiteContext.emit('inspect', value => {
+  value.toFixed()
+  // @ts-expect-error a contextual callback still receives a number
+  value.toUpperCase()
+})

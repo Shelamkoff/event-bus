@@ -165,6 +165,13 @@ type NamedCalls<
   [P in Keys]: [event: { [Q in Keys]: Events[P] extends Events[Q] ? Q : never }[Keys], ...args: CallArgs<Events[P]>]
 }[Keys]
 
+// On the finite, non-overlapping path, group by distinct payload instead
+// of repeating the same key comparison for every event with that payload.
+type FiniteNamedCalls<Events, Keys extends keyof Events = NamedKeys<Events>, Payload = Events[Keys]> =
+  Payload extends readonly unknown[]
+    ? [event: { [Q in Keys]: Payload extends Events[Q] ? Q : never }[Keys], ...args: CallArgs<Payload>]
+    : never
+
 // When a template accepts arbitrary arguments and a crossing requires a
 // tuple, that tuple is also safe for generic keys from the wider template.
 type SharedArgs<
@@ -264,7 +271,7 @@ export declare class EventBus<
   >(
     ...args: [Spec] extends [undefined]
       ? [OverlappingKeys<Events> | WidenedKeys<Events>] extends [never]
-        ? EventCall<Events>
+        ? EventCall<Events> | FiniteNamedCalls<Events>
         : ([event: K, ...args: Events[K]] & Args & CheckedCall<Events, Args>
             & ([CheckedPatterns<Events>] extends [never] ? unknown : CheckPayload<Events, Args>))
           // A generic forwarder carries the entire payload correlated with K.
