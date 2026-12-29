@@ -547,3 +547,9 @@ coordinates.emit(coordinate, 1)
 coordinates.emit('row:2:1', 2)
 // @ts-expect-error a dynamic coordinate can also have the matching suffix
 coordinates.emit(coordinate, 2)
+
+combined.emit<'selected', CombinedPayload>('selected', 1, 'one')
+// @ts-expect-error explicit type arguments must not erase the required label
+combined.emit<'selected', CombinedPayload>('selected', 1)
+// @ts-expect-error explicit arguments must preserve field order
+combined.emit<'selected', CombinedPayload>('selected', 'one', 1)

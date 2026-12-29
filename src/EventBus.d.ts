@@ -160,7 +160,7 @@ type Explicit<T> = [T][T extends unknown ? 0 : never]
 type ExplicitCall<Events, Spec, Values extends readonly unknown[]> =
   Spec extends readonly unknown[] ? PatternCalls<Events, Spec>
   : Spec extends keyof Events & string
-    ? (Values extends Events[Spec] ? [event: Spec, ...args: Values] : never)
+    ? (Values extends Events[Spec] ? [event: Spec, ...args: CallArgs<Values>] : never)
       | (Values extends [Spec, ...infer V] ? V extends Events[Spec] ? Values : never : never)
     : never
 
