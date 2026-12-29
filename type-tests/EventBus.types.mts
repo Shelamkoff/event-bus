@@ -459,6 +459,64 @@ interleaved.emit<InterleavedRow, [number]>(possibleInterleaved, 1)
 // @ts-expect-error an unresolved row name can also match the numeric pattern
 interleaved.emit(possibleInterleaved, 'wrong')
 
+// Two patterns can each constrain alternating positions. Neither fixed
+// prefix/suffix merge alone can witness every crossing.
+type AlternatingRow = `row:${number}:1:${number}:3:${number}:ready`
+type AlternatingMetric = `row:${number}:${number}:2:${number}:4:ready`
+type AlternatingEvents = Record<AlternatingRow, readonly unknown[]> & Record<AlternatingMetric, [number]>
+const alternating = new EventBus<AlternatingEvents>()
+const alternatingWitness: AlternatingRow & AlternatingMetric = 'row:0:1:2:3:4:ready'
+declare const alternatingRow: AlternatingRow
+alternating.emit('row:0:1:7:3:9:ready', 'ordinary')
+alternating.emit('row:0:8:2:9:4:ready', 1)
+alternating.emit(alternatingWitness, 1)
+alternating.emit(alternatingRow, 1)
+alternating.emit<AlternatingRow, [number]>(alternatingRow, 1)
+// @ts-expect-error a literal matching both patterns must use the metric payload
+alternating.emit('row:0:1:2:3:4:ready', 'wrong')
+// @ts-expect-error a broad row can match the metric
+alternating.emit(alternatingRow, 'wrong')
+// @ts-expect-error explicit broad keys must obey the same intersection
+alternating.emit<AlternatingRow, [string]>(alternatingRow, 'wrong')
+// @ts-expect-error a literal matching both patterns requires an argument
+alternating.emit(alternatingWitness)
+declare const alternatingBadCall: ['row:0:1:7:3:9:ready', string] | ['row:0:1:2:3:4:ready', string]
+// @ts-expect-error the invalid intersecting member cannot hide in a spread
+alternating.emit(...alternatingBadCall)
+declare const alternatingGoodCall: ['row:0:1:7:3:9:ready', string] | ['row:0:1:2:3:4:ready', number]
+alternating.emit(...alternatingGoodCall)
+
+// Fixed segments can have multiple characters and use other delimiters.
+type MultiRow = `cell/${number}/11/${number}/33/${number}/done`
+type MultiMetric = `cell/${number}/${number}/22/${number}/44/done`
+const multiRows = new EventBus<Record<MultiRow, readonly unknown[]> & Record<MultiMetric, [number]>>()
+const multiWitness: MultiRow & MultiMetric = 'cell/0/11/22/33/44/done'
+declare const multiRow: MultiRow
+multiRows.emit('cell/0/11/99/33/44/done', 'ordinary')
+multiRows.emit('cell/0/99/22/33/44/done', 1)
+multiRows.emit(multiWitness, 1)
+multiRows.emit(multiRow, 1)
+multiRows.emit<MultiRow, [number]>(multiRow, 1)
+// @ts-expect-error a multi-character matching segment retains the numeric constraint
+multiRows.emit(multiWitness, 'wrong')
+// @ts-expect-error an unresolved row can match the metric
+multiRows.emit(multiRow, 'wrong')
+// @ts-expect-error explicit broad keys cannot hide the matching metric
+multiRows.emit<MultiRow, [string]>(multiRow, 'wrong')
+// @ts-expect-error a matching metric requires its argument
+multiRows.emit(multiWitness)
+
+// Matching prefix and anchors alone do not prove an intersection.
+type LeftCell = `cell/${number}/11/${number}/done`
+type RightCell = `cell/${number}/22/${number}/done`
+const disjointCells = new EventBus<Record<LeftCell, readonly unknown[]> & Record<RightCell, [number]>>()
+declare const leftCell: LeftCell
+disjointCells.emit(leftCell, 'ordinary')
+disjointCells.emit<LeftCell, [string]>(leftCell, 'ordinary')
+disjointCells.emit('cell/0/22/1/done', 1)
+// @ts-expect-error the independent metric still needs a number
+disjointCells.emit('cell/0/22/1/done', 'wrong')
+
 // Checking independent namespaces should not expand all pairs of suffixes.
 type Panel = `${0 | 1 | 2 | 3}${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`
 type PanelEvents = { [K in `panel:widget:${Panel}:metric:${number}:ready`]: [number] }

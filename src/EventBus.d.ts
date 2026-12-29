@@ -62,13 +62,55 @@ type LaterWitness<P extends string, K extends string> =
   | `${Exclude<SlotPrefixes<P>, Prefix<P>>}${Suffixes<K>}`
   | `${Exclude<SlotPrefixes<P>, Prefix<P>>}${Prefix<Suffixes<K>>}${Suffixes<P>}`
 
+// A pair of patterns may constrain alternating slots on both sides. Match
+// a placeholder to the other pattern up to its next literal anchor, rather
+// than treating every fixed value as a single character. No branch search:
+// only a constructed witness accepted by both patterns counts.
+type SlotMatch<Slot extends string, Tail extends string, Other extends string, Fallback = never> =
+  Tail extends ''
+    ? Other extends Slot ? ['', '', Other] : Fallback
+    : Tail extends `${infer Anchor}${infer Rest}`
+      ? {} extends Record<Anchor, unknown> ? Fallback
+        : Other extends `${infer Value}${Anchor}${infer Remaining}`
+          ? Value extends Slot ? [Rest, Remaining, `${Value}${Anchor}`] : Fallback
+          : Fallback
+      : Fallback
+
+type SwapMatch<T> = T extends [infer P, infer K, infer Value] ? [K, P, Value] : never
+
+type AlignedStep<P extends string, K extends string> =
+  P extends `${infer A}${infer RestP}`
+    ? K extends `${infer B}${infer RestK}`
+      ? [A] extends [B]
+        ? [B] extends [A] ? [RestP, RestK, A]
+          : SwapMatch<SlotMatch<B, RestK, P, [RestK, RestP, A]>>
+        : [B] extends [A] ? SlotMatch<A, RestP, K, [RestP, RestK, B]>
+          : {} extends Record<A, unknown> ? SlotMatch<A, RestP, K>
+          : {} extends Record<B, unknown> ? SwapMatch<SlotMatch<B, RestK, P>>
+          : never
+      : never
+    : never
+
+type AlignedWitness<
+  P extends string, K extends string, Out extends string = '', Steps extends unknown[] = [],
+> = P extends ''
+  ? K extends '' ? Out : never
+  : Steps['length'] extends 64 ? never
+  : AlignedStep<P, K> extends infer Next
+    ? Next extends [infer RestP extends string, infer RestK extends string, infer Value extends string]
+      ? AlignedWitness<RestP, RestK, `${Out}${Value}`, [...Steps, unknown]>
+      : never
+    : never
+
 type Crossings<P, K = P, LaterOnly extends boolean = false> = P extends string
   ? K extends string
     ? P extends K ? never
       : K extends P ? never
       : CompatiblePrefixes<P, K> extends false ? never
       : [Extract<Witness<P, K> | Witness<K, P>, P & K>] extends [never]
-        ? [Extract<LaterWitness<P, K> | LaterWitness<K, P>, P & K>] extends [never] ? never : K
+        ? [Extract<LaterWitness<P, K> | LaterWitness<K, P>, P & K>] extends [never]
+          ? [Extract<AlignedWitness<P, K>, P & K>] extends [never] ? never : K
+          : K
         : LaterOnly extends true ? never : K
     : never
   : never
