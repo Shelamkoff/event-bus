@@ -801,3 +801,40 @@ variadicCallbacks.emit('a', value => value.toFixed(), value => value.toFixed())
 variadicCallbacks.emit('b', value => value.length, value => value.length)
 // @ts-expect-error variadic callbacks preserve the selected key
 variadicCallbacks.emit('a', (value: string) => value.length)
+
+// Compatible finite event names can independently declare the same optional
+// tuple. Their subscription callbacks must retain optional positional context.
+const optionalSubscriptions = new EventBus<{
+  a: [id: number, label?: string]
+  b: [id: number, label?: string]
+}>()
+declare const optionalKey: 'a' | 'b'
+optionalSubscriptions.on(optionalKey, (id, label) => { id.toFixed(); label?.toUpperCase() })
+optionalSubscriptions.on<'a' | 'b'>(optionalKey, (id, label) => { id.toFixed(); label?.toUpperCase() })
+optionalSubscriptions.once(optionalKey, (id, label) => { id.toFixed(); label?.toUpperCase() })
+optionalSubscriptions.off(optionalKey, (id, label) => { id.toFixed(); label?.toUpperCase() })
+const boundOptionalSubscription = optionalSubscriptions.on.bind(optionalSubscriptions)
+boundOptionalSubscription(optionalKey, (id, label) => { id.toFixed(); label?.toUpperCase() })
+optionalSubscriptions.on('a', (id, label) => { id.toFixed(); label?.toUpperCase() })
+// @ts-expect-error a numeric id is still required
+optionalSubscriptions.on(optionalKey, (id: string) => {})
+// @ts-expect-error an optional label cannot be required by a subscriber
+optionalSubscriptions.on(optionalKey, (id: number, label: string) => {})
+// @ts-expect-error explicit union preserves every optional argument
+optionalSubscriptions.once<'a' | 'b'>(optionalKey, (id: number, label: string) => {})
+// @ts-expect-error bound subscriber preserves optional payload
+boundOptionalSubscription(optionalKey, (id: number, label: string) => {})
+
+const readonlyOptionalSubscriptions = new EventBus<{
+  a: readonly [id: number, label?: string]
+  b: readonly [id: number, label?: string]
+}>()
+readonlyOptionalSubscriptions.on(optionalKey, (id, label) => { id.toFixed(); label?.toUpperCase() })
+readonlyOptionalSubscriptions.off<'a' | 'b'>(optionalKey, (id, label) => { id.toFixed(); label?.toUpperCase() })
+const differentSubscriptions = new EventBus<{
+  a: [id: number, label?: string]
+  b: [id: string, label?: boolean]
+}>()
+differentSubscriptions.on(optionalKey, (id: number | string, label?: string | boolean) => { void [id, label] })
+// @ts-expect-error a heterogeneous key still needs a callback valid for both branches
+differentSubscriptions.on(optionalKey, (id: number, label?: string) => {})

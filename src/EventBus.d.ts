@@ -265,7 +265,14 @@ type ExplicitArgs<
 
 // Handlers receive a fresh argument list, even for readonly tuple unions.
 // Keep the original payload when spreading an intersection loses its arity.
-type HandlerArgs<T extends readonly unknown[]> = [...T] extends T ? [...T] : T
+// Independently declared optional tuples can remain distinct union members.
+// Collapse only mutually assignable argument lists; a genuinely different
+// payload union must keep every alternative for subscriber variance.
+type LastArgs<T> = (T extends unknown ? (candidate: () => T) => void : never) extends
+  (candidate: infer Candidate) => void ? Candidate extends () => infer Last ? Last : never : never
+type EquivalentArgs<T extends readonly unknown[], Last = LastArgs<T>> =
+  [T] extends [Last] ? Last extends readonly unknown[] ? [Last] extends [T] ? Last : T : T : T
+type HandlerArgs<T extends readonly unknown[]> = [...T] extends T ? EquivalentArgs<[...T]> : T
 
 export declare class EventBus<
   Events extends { [K in keyof Events]: readonly unknown[] } = Record<string, unknown[]>,
