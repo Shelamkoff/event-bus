@@ -535,3 +535,15 @@ openSelection.emit('selected', ...selection)
 openSelection.emit('selected', 1)
 // @ts-expect-error an open index must not erase the order of the fields
 openSelection.emit('selected', 'one', 1)
+
+type Coordinates = Record<`row:${number}:${number}`, [number]>
+  & Record<`row:${string}:1`, [1]>
+const coordinates = new EventBus<Coordinates>()
+declare const coordinate: `row:${number}:${number}`
+coordinates.emit('row:2:2', 2)
+coordinates.emit('row:2:1', 1)
+coordinates.emit(coordinate, 1)
+// @ts-expect-error the matching suffix requires the literal 1
+coordinates.emit('row:2:1', 2)
+// @ts-expect-error a dynamic coordinate can also have the matching suffix
+coordinates.emit(coordinate, 2)

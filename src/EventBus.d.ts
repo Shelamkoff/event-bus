@@ -40,6 +40,12 @@ type Prefix<S extends string, Out extends string = ''> = S extends `${infer Head
 type Suffixes<S extends string, Out extends string = never> = S extends `${infer _}${infer Tail}`
   ? string extends Tail ? Out : Suffixes<Tail, Out | Tail>
   : Out
+// A fixed suffix can constrain a later slot as well as the first one.
+type SlotPrefixes<S extends string, Out extends string = '', Slots extends string = never> =
+  S extends `${infer Head}${infer Tail}`
+    ? SlotPrefixes<Tail, `${Out}${Head}`, {} extends Record<Head, unknown> ? Slots | Out : Slots>
+    : Slots
+
 type Witness<P extends string, K extends string> =
   | `${P}${K}`
   | `${Prefix<P>}${Suffixes<K>}`
@@ -50,15 +56,21 @@ type Witness<P extends string, K extends string> =
 type CompatiblePrefixes<P extends string, K extends string> =
   P extends `${Prefix<K>}${string}` ? true : K extends `${Prefix<P>}${string}` ? true : false
 
-type Crossings<P, K = P> = P extends string
+type LaterWitness<P extends string, K extends string> =
+  `${Exclude<SlotPrefixes<P>, Prefix<P>>}${Suffixes<K>}`
+
+type Crossings<P, K = P, LaterOnly extends boolean = false> = P extends string
   ? K extends string
     ? P extends K ? never
       : K extends P ? never
       : CompatiblePrefixes<P, K> extends false ? never
-      : [Extract<Witness<P, K> | Witness<K, P>, P & K>] extends [never] ? never : K
+      : [Extract<Witness<P, K> | Witness<K, P>, P & K>] extends [never]
+        ? [Extract<LaterWitness<P, K> | LaterWitness<K, P>, P & K>] extends [never] ? never : K
+        : LaterOnly extends true ? never : K
     : never
   : never
 type CheckedPatterns<T> = SpecializedKeys<PatternKeys<T>> | Crossings<Exclude<PatternKeys<T>, NamedKeys<T>>>
+type LaterCrossings<T, Keys = Exclude<PatternKeys<T>, NamedKeys<T>>> = Crossings<Keys, Keys, true>
 
 // A template can itself specialize a broader string index.
 type OverlappingKeys<T> = string extends keyof T
@@ -137,9 +149,10 @@ type LiteralCalls<Events, K extends keyof Events> = K extends string
   ? {} extends Record<K, unknown> ? never : [event: K, ...args: EventArgs<Events, K>]
   : never
 
-type CheckPayload<Events, Args> = Args extends [infer K extends keyof Events, ...infer Values]
-  ? Values extends CommonPayload<Events, K> ? Args : never
-  : Args
+type CheckPayload<Events, Args, Keys extends keyof Events = PatternKeys<Events>> =
+  Args extends [infer K extends keyof Events, ...infer Values]
+    ? Values extends CommonPayload<Events, K | Crossings<Extract<Keys, K>, Keys>> ? Args : never
+    : Args
 
 // Older declarations accepted explicit payload or key/payload type
 // arguments for generic wrappers. Do not infer this form for ordinary calls.
@@ -177,7 +190,8 @@ export declare class EventBus<
         : ([event: K, ...args: Events[K]] & Args & CheckedCall<Events, Args>
             & ([CheckedPatterns<Events>] extends [never] ? unknown : CheckPayload<Events, Args>))
           // A generic forwarder carries the entire payload correlated with K.
-          | (Args & ([K, ...Events[K]] extends Args ? [event: K, ...args: Events[K]] : never))
+          | (Args & ([K, ...Events[K]] extends Args ? [event: K, ...args: Events[K]] : never)
+            & ([LaterCrossings<Events>] extends [never] ? unknown : CheckPayload<Events, Args>))
           | NamedCalls<Events>
           | ([CheckedPatterns<Events>] extends [never] ? never : LiteralCalls<Events, K>)
           | PatternCalls<Events>
