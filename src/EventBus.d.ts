@@ -277,6 +277,20 @@ type EquivalentArgs<T extends readonly unknown[], Last = LastArgs<T>> =
   [T] extends [Last] ? Last extends readonly unknown[] ? [Last] extends [T] ? Last : T : T : T
 type HandlerArgs<T extends readonly unknown[]> = [...T] extends T ? EquivalentArgs<[...T]> : T
 
+// A callback may ignore arguments. For alternatives with different arity,
+// TypeScript's rest-union assignability sometimes rejects a callback even
+// though it satisfies each alternative independently. Keep the contextual
+// signature and also accept the intersection of the concrete signatures.
+type BranchHandler<T extends readonly unknown[], Detached extends boolean> =
+  (T extends unknown ? (candidate: Detached extends true
+    ? (this: undefined, ...args: T) => void
+    : (...args: T) => void) => void : never) extends (candidate: infer H) => void ? H : never
+// Avoid a second contextual signature for singular or normalized payloads.
+type IsUnion<T, Whole = T> = T extends unknown ? [Whole] extends [T] ? false : true : never
+type SubscriptionHandler<T extends readonly unknown[], Detached extends boolean, Args extends readonly unknown[] = HandlerArgs<T>> =
+  (Detached extends true ? (this: undefined, ...args: Args) => void : (...args: Args) => void)
+  | (true extends IsUnion<Args> ? BranchHandler<Args, Detached> : never)
+
 // A rest position has no fixed tuple index for ContextHints. Use the
 // selected event's tuple directly only if every such call already fits the
 // existing correlated call constraint; mixed keys and narrowed calls keep it.
@@ -294,9 +308,9 @@ export declare class EventBus<
 > {
   constructor(options?: { debug?: boolean })
 
-  on<K extends keyof Events & string>(event: K, handler: (this: undefined, ...args: HandlerArgs<Events[K]>) => void): () => void
-  off<K extends keyof Events & string>(event: K, handler: (...args: HandlerArgs<Events[K]>) => void): void
-  once<K extends keyof Events & string>(event: K, handler: (this: undefined, ...args: HandlerArgs<Events[K]>) => void): () => void
+  on<K extends keyof Events & string>(event: K, handler: SubscriptionHandler<Events[K], true>): () => void
+  off<K extends keyof Events & string>(event: K, handler: SubscriptionHandler<Events[K], false>): void
+  once<K extends keyof Events & string>(event: K, handler: SubscriptionHandler<Events[K], true>): () => void
   // One signature preserves inference when bind or assignment supplies a
   // concrete consumer. Overloads can erase the key and accept a wider tuple.
   emit<

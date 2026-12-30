@@ -930,3 +930,32 @@ sharedNumbers.emit(adjacentBC, 3)
 sharedNumbers.emit(adjacentABC,2)
 // @ts-expect-error 3 does not belong to a
 sharedNumbers.emit(adjacentABC,3)
+
+// A listener may safely ignore a trailing argument when every alternative
+// supplies the required prefix, even when the alternatives have different arity.
+interface AlternativeSubscriptionEvents {
+  choice: readonly [id: number, label: string] | readonly [flag: boolean]
+  secondary: readonly [id: number, label?: string]
+}
+const alternativeSubscriptions = new EventBus<AlternativeSubscriptionEvents>()
+const sharedPrefixListener = (value: number | boolean) => { void value }
+alternativeSubscriptions.on('choice', sharedPrefixListener)
+alternativeSubscriptions.once('choice', sharedPrefixListener)
+alternativeSubscriptions.off('choice', sharedPrefixListener)
+declare const anyAlternative: 'choice' | 'secondary'
+alternativeSubscriptions.on(anyAlternative, sharedPrefixListener)
+alternativeSubscriptions.once(anyAlternative, (value: unknown) => { void value })
+alternativeSubscriptions.off(anyAlternative, sharedPrefixListener)
+const subscribeToAlternative = alternativeSubscriptions.on.bind(alternativeSubscriptions)
+subscribeToAlternative(anyAlternative, sharedPrefixListener)
+alternativeSubscriptions.once('choice', async (value: number | boolean) => { await Promise.resolve(value) })
+// @ts-expect-error binding cannot narrow away the boolean branch
+subscribeToAlternative('choice', (value: number) => {})
+// @ts-expect-error a listener must also accept the boolean alternative
+alternativeSubscriptions.on('choice', (value: number) => {})
+// @ts-expect-error the shorter boolean alternative does not supply a label
+alternativeSubscriptions.once('choice', (value: number | boolean, label: string) => {})
+function requiredAlternativeReceiver(this: { value: number }, value: number | boolean) { void value }
+// @ts-expect-error dispatch never supplies an object receiver
+alternativeSubscriptions.on('choice', requiredAlternativeReceiver)
+alternativeSubscriptions.off('choice', requiredAlternativeReceiver)
