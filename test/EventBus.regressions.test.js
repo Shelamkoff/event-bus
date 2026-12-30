@@ -326,6 +326,48 @@ for (const realm of ['local', 'foreign']) {
   })
 }
 
+for (const producer of ['handler', 'debug logger', 'error logger']) {
+  test(`a fulfilled custom thenable from a ${producer} does not re-inspect its value`, async t => {
+    const reports = []
+    const inputError = new Error('ordinary handler failed')
+    let reads = 0
+    let calls = 0
+    let continued = 0
+    const value = {
+      get then() {
+        if (++reads !== 1) throw new Error('fulfilled thenable value was inspected again')
+        return undefined
+      },
+    }
+    const successful = {
+      then(resolve) {
+        assert.equal(this, successful)
+        calls++
+        resolve(value)
+      },
+    }
+    t.mock.method(console, 'log', () => producer === 'debug logger' ? successful : undefined)
+    t.mock.method(console, 'error', (...args) => {
+      reports.push(args)
+      if (producer === 'error logger') return successful
+    })
+    const bus = new EventBus({ debug: producer === 'debug logger' })
+    bus.on('x', () => {
+      if (producer === 'error logger') throw inputError
+      if (producer === 'handler') return successful
+    })
+    bus.on('x', () => { continued++ })
+    assert.equal(bus.emit('x'), undefined)
+    assert.equal(continued, 1)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(reads, 1)
+    assert.equal(calls, 1)
+    assert.deepEqual(reports, producer === 'error logger'
+      ? [['[EventBus] Error in handler for "x":', inputError]]
+      : [])
+  })
+}
+
 test('a custom thenable adopting a rejected promise still reports the nested rejection', async t => {
   const logger = t.mock.method(console, 'error', () => {})
   const failure = new Error('adopted promise failed')

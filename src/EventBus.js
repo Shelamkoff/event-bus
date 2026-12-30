@@ -50,7 +50,7 @@ function observeResult(result, event) {
       then(resolve, reject) {
         Reflect.apply(then, result, [resolve, reject])
       },
-    }).catch(report)
+    }).then(() => {}, report)
   }
 }
 
