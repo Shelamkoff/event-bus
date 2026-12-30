@@ -873,3 +873,31 @@ receiverBus.once('done', function () {
   const absentReceiver: undefined = this
   void absentReceiver
 })
+
+// A finite event with differently typed fixed and rest callbacks contextualizes
+// the entire selected argument list, not just fixed tuple positions.
+type SelectRow = (row: { id: number }) => boolean
+type FormatLabel = (label: string) => string
+type VariadicCallbacks = {
+  filters: readonly [first: SelectRow, ...rest: FormatLabel[]]
+  sameFilters: readonly [first: SelectRow, ...rest: FormatLabel[]]
+  labels: readonly [first: FormatLabel, ...rest: SelectRow[]]
+}
+const pipelineCallbacks = new EventBus<VariadicCallbacks>()
+pipelineCallbacks.emit('filters', row => row.id > 0, label => label.trim(), label => label.toUpperCase())
+pipelineCallbacks.emit.bind(pipelineCallbacks)('labels', label => label.trim(), row => row.id === 1, row => row.id < 0)
+// @ts-expect-error a rest transform receives a label, not a row
+pipelineCallbacks.emit('filters', row => row.id > 0, label => label.id > 0 ? 'yes' : 'no')
+
+declare const selectRow: SelectRow
+declare const formatLabel: FormatLabel
+declare const mixedVariadicKey: 'filters' | 'labels'
+declare const correlatedVariadicCall: ['filters', SelectRow, ...FormatLabel[]] | ['labels', FormatLabel, ...SelectRow[]]
+pipelineCallbacks.emit(...correlatedVariadicCall)
+function forwardVariadicFilters<K extends 'filters' | 'sameFilters'>(key: K) {
+  pipelineCallbacks.emit(key, selectRow, formatLabel)
+}
+// @ts-expect-error an uncorrelated union key does not promise either payload alone
+pipelineCallbacks.emit(mixedVariadicKey, selectRow, formatLabel)
+// @ts-expect-error an explicitly narrowed full-call tuple cannot accept an additional argument
+pipelineCallbacks.emit<undefined, never, 'filters', ['filters', SelectRow], ['filters', SelectRow]>('filters', selectRow, formatLabel)

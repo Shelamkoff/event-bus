@@ -274,6 +274,18 @@ type EquivalentArgs<T extends readonly unknown[], Last = LastArgs<T>> =
   [T] extends [Last] ? Last extends readonly unknown[] ? [Last] extends [T] ? Last : T : T : T
 type HandlerArgs<T extends readonly unknown[]> = [...T] extends T ? EquivalentArgs<[...T]> : T
 
+// A rest position has no fixed tuple index for ContextHints. Use the
+// selected event's tuple directly only if every such call already fits the
+// existing correlated call constraint; mixed keys and narrowed calls keep it.
+type FiniteEmitArgs<
+  Events extends { [P in keyof Events]: readonly unknown[] },
+  K extends keyof Events & string,
+  Allowed extends readonly unknown[],
+  Fallback = Allowed & ContextHints<Events, K>,
+> = number extends Events[K]['length']
+  ? [K, ...Events[K]] extends Allowed ? [event: K, ...Events[K]] : Fallback
+  : Fallback
+
 export declare class EventBus<
   Events extends { [K in keyof Events]: readonly unknown[] } = Record<string, unknown[]>,
 > {
@@ -294,7 +306,7 @@ export declare class EventBus<
     ...args: [Spec] extends [undefined]
       ? [OverlappingKeys<Events> | WidenedKeys<Events>] extends [never]
         ? [Exclude<keyof Events & string, NamedKeys<Events>>] extends [never]
-          ? FiniteArgs & ContextHints<Events, K>
+          ? FiniteEmitArgs<Events, K, FiniteArgs>
           : FiniteCalls<Events>
         : ([event: K, ...args: Events[K]] & Args & CheckedCall<Events, Args>
             & ([CheckedPatterns<Events>] extends [never] ? unknown : CheckPayload<Events, Args>))
