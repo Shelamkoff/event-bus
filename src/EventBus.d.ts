@@ -167,7 +167,10 @@ type NamedCalls<
 
 // On the finite, non-overlapping path, group by distinct payload instead
 // of repeating the same key comparison for every event with that payload.
-type FiniteNamedCalls<Events, Keys extends keyof Events = NamedKeys<Events>, Payload = Events[Keys]> =
+type UnaryAlternatives<Payload> = Payload extends readonly [infer Value]
+  ? Value extends string | number | boolean | bigint | symbol | null | undefined ? [Value] : never
+  : never
+type FiniteNamedCalls<Events, Keys extends keyof Events = NamedKeys<Events>, Payload = Events[Keys] | UnaryAlternatives<Events[Keys]>> =
   Payload extends readonly unknown[]
     ? [event: { [Q in Keys]: Payload extends Events[Q] ? Q : never }[Keys], ...args: CallArgs<Payload>]
     : never

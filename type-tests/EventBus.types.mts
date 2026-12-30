@@ -901,3 +901,32 @@ function forwardVariadicFilters<K extends 'filters' | 'sameFilters'>(key: K) {
 pipelineCallbacks.emit(mixedVariadicKey, selectRow, formatLabel)
 // @ts-expect-error an explicitly narrowed full-call tuple cannot accept an additional argument
 pipelineCallbacks.emit<undefined, never, 'filters', ['filters', SelectRow], ['filters', SelectRow]>('filters', selectRow, formatLabel)
+
+// Different finite unary tuples can share a proper subset of their values.
+declare const statusType: 'draft'|'published'
+const sharedStatuses = new EventBus<{
+  draft: readonly ['pending'|'ready'|'archived']
+  published: ['ready'|'archived'|'failed']
+}>()
+declare const sharedStatus: 'ready'|'archived'
+sharedStatuses.emit(statusType, 'ready')
+sharedStatuses.emit(statusType, sharedStatus)
+sharedStatuses.emit.bind(sharedStatuses)(statusType, sharedStatus)
+declare const sharedStatusCall: ['draft'|'published', 'ready'|'archived']
+sharedStatuses.emit(...sharedStatusCall)
+// @ts-expect-error pending belongs only to drafts
+sharedStatuses.emit(statusType, 'pending')
+// @ts-expect-error failed belongs only to published
+sharedStatuses.emit(...[statusType,'failed'] as const)
+// @ts-expect-error the payload is still unary
+sharedStatuses.emit(statusType, 'ready', 'archived')
+const sharedNumbers = new EventBus<{ a:[1|2], b:[2|3], c:[3|4] }>()
+declare const adjacentAB: 'a'|'b'
+declare const adjacentBC: 'b'|'c'
+declare const adjacentABC: 'a'|'b'|'c'
+sharedNumbers.emit(adjacentAB, 2)
+sharedNumbers.emit(adjacentBC, 3)
+// @ts-expect-error 2 does not belong to c
+sharedNumbers.emit(adjacentABC,2)
+// @ts-expect-error 3 does not belong to a
+sharedNumbers.emit(adjacentABC,3)
