@@ -463,3 +463,29 @@ test('explicitly bound handlers retain their receiver and remain removable by id
   assert.deepEqual(receiver.values, [1, 1, 2])
   assert.equal(bus.has('change'), false)
 })
+
+test('plain results and non-callable then fields never generate handler errors', async t => {
+  const reported = []
+  t.mock.method(console, 'error', (...args) => reported.push(args))
+  const bus = new EventBus()
+  const delivered = []
+  bus.on('result', () => ({ status: 'done' }))
+  bus.on('result', () => ({ then: 'later' }))
+  bus.on('result', value => delivered.push(value))
+
+  bus.emit('result', 42)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(delivered, [42])
+  assert.deepEqual(reported, [])
+})
+
+test('clearing an already empty event leaves unrelated subscriptions intact', () => {
+  const bus = new EventBus()
+  const received = []
+  bus.once('ready', () => received.push('ready'))
+  bus.on('update', () => received.push('update'))
+  bus.emit('ready')
+  bus.clear('ready')
+  bus.emit('update')
+  assert.deepEqual(received, ['ready', 'update'])
+})
