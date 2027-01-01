@@ -1,5 +1,21 @@
+function logSafely(method, ...args) {
+  try {
+    const result = console[method](...args)
+    if (result && (typeof result === 'object' || typeof result === 'function')) {
+      Promise.resolve(result).catch(() => {})
+    }
+  } catch {
+    // Host logging cannot interrupt dispatch or reject a listener's error handler.
+  }
+}
+
 export class EventBus {
-  /** @type {Map<string, Map<Function | symbol, { handler: Function, once: boolean, fired: boolean }>>} */
+  /**
+   * @type {Map<string, {
+   *   ordered: Map<Function | symbol, { handler: Function, once: boolean, fired: boolean }>,
+   *   onceKeys?: Map<Function, Set<symbol>>
+   * }>}
+   */
   #listeners = new Map()
 
   /** @type {boolean} */
@@ -27,9 +43,11 @@ export class EventBus {
     const listeners = this.#listeners.get(event)
     if (!listeners) return
 
-    for (const [key, subscription] of listeners) {
-      if (subscription.handler === handler) this.#remove(event, key, subscription)
-    }
+    const regular = listeners.ordered.get(handler)
+    if (regular) this.#remove(event, handler, regular)
+    const keys = listeners.onceKeys?.get(handler)
+    if (!keys) return
+    for (const key of keys) this.#remove(event, key, listeners.ordered.get(key))
   }
 
   /** @returns {() => void} */
@@ -41,18 +59,12 @@ export class EventBus {
 
   emit(event, ...args) {
     this.#assertEventName(event)
-    if (this.#debug) {
-      try {
-        console.log(`[EventBus] emit: ${event}`, ...args)
-      } catch {
-        // A failing debug logger must not prevent dispatch.
-      }
-    }
+    if (this.#debug) logSafely('log', `[EventBus] emit: ${event}`, ...args)
 
     const listeners = this.#listeners.get(event)
     if (!listeners) return
 
-    for (const [key, subscription] of [...listeners]) {
+    for (const [key, subscription] of [...listeners.ordered]) {
       if (subscription.once) {
         if (subscription.fired) continue
         subscription.fired = true
@@ -96,15 +108,21 @@ export class EventBus {
   #subscribe(event, key, handler, once) {
     let listeners = this.#listeners.get(event)
     if (!listeners) {
-      listeners = new Map()
+      listeners = { ordered: new Map() }
       this.#listeners.set(event, listeners)
     }
 
     // Repeated on(event, sameHandler) shares one registration. once() is independent.
-    let subscription = listeners.get(key)
+    let subscription = listeners.ordered.get(key)
     if (!subscription) {
       subscription = { handler, once, fired: false }
-      listeners.set(key, subscription)
+      listeners.ordered.set(key, subscription)
+      // Preserve emit order while keeping off proportional to this handler's registrations.
+      if (once) {
+        const index = listeners.onceKeys ??= new Map()
+        if (!index.has(handler)) index.set(handler, new Set())
+        index.get(handler).add(key)
+      }
     }
 
     // Only the captured registration may be removed by this disposer.
@@ -113,18 +131,20 @@ export class EventBus {
 
   #remove(event, key, subscription) {
     const listeners = this.#listeners.get(event)
-    if (!listeners || listeners.get(key) !== subscription) return
-    listeners.delete(key)
-    if (listeners.size === 0) this.#listeners.delete(event)
+    if (!listeners || listeners.ordered.get(key) !== subscription) return
+
+    listeners.ordered.delete(key)
+    if (subscription.once) {
+      const keys = listeners.onceKeys.get(subscription.handler)
+      keys.delete(key)
+      if (keys.size === 0) listeners.onceKeys.delete(subscription.handler)
+    }
+    if (listeners.ordered.size === 0) this.#listeners.delete(event)
   }
 
   #reportError(event, error, async) {
-    try {
-      const kind = async ? 'async handler' : 'handler'
-      console.error(`[EventBus] Error in ${kind} for "${event}":`, error)
-    } catch {
-      // Reporting failures must not interrupt dispatch or reject the catch handler.
-    }
+    const kind = async ? 'async handler' : 'handler'
+    logSafely('error', `[EventBus] Error in ${kind} for "${event}":`, error)
   }
 
   #assertEventName(event) {

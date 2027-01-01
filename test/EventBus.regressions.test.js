@@ -98,6 +98,32 @@ test('off accepts the original function passed to once, including duplicates', (
   assert.equal(calls, 0)
 })
 
+test('off isolates one handler and event across disposal, clear and resubscription', () => {
+  const bus = new EventBus()
+  const calls = []
+  const shared = value => calls.push(value)
+  const stale = bus.once('change', shared)
+  bus.once('other', shared)
+  bus.clear('change')
+
+  bus.on('change', () => calls.push('first'))
+  const dispose = bus.once('change', shared)
+  bus.on('change', shared)
+  bus.once('change', shared)
+  bus.once('change', () => calls.push('last'))
+  dispose()
+  bus.off('change', shared)
+  bus.once('change', shared)
+  stale()
+  dispose()
+
+  bus.emit('change', 'new')
+  bus.emit('other', 'other')
+  bus.emit('change', 'extra')
+  assert.deepEqual(calls, ['first', 'last', 'new', 'other', 'first'])
+  assert.equal(bus.has('other'), false)
+})
+
 test('two once registrations with the same function remain independent', () => {
   const bus = new EventBus()
   let calls = 0
@@ -248,6 +274,23 @@ test('emit reports a thenable rejection once and still delivers the event', asyn
   assert.deepEqual(calls, ['following listener', 'then'])
   assert.equal(reads, 1)
   assert.equal(receiver, result)
+})
+
+test('rejected debug and error loggers stay isolated from dispatch', async t => {
+  const calls = []
+  const bus = new EventBus({ debug: true })
+  for (const method of ['log', 'error']) {
+    t.mock.method(console, method, async () => {
+      calls.push(method)
+      throw new Error('logger failed')
+    })
+  }
+  bus.on('change', () => { throw new Error('sync failure') })
+  bus.on('change', async () => { throw new Error('async failure') })
+  bus.on('change', () => calls.push('delivered'))
+  bus.emit('change')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, ['log', 'error', 'delivered', 'error'])
 })
 
 test('emit ignores then methods on boxed primitive returns', async () => {

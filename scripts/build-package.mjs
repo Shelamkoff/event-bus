@@ -1,10 +1,14 @@
 import { cp, mkdir, rm } from 'node:fs/promises'
+import { resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const root = new URL('../', import.meta.url)
-const dist = new URL('../dist/', import.meta.url)
+const staged = process.argv[2] === '--output'
+const dist = staged ? pathToFileURL(resolve(process.argv[3]) + sep) : new URL('../dist/', import.meta.url)
 
-await rm(dist, { recursive: true, force: true })
-await mkdir(dist, { recursive: true })
+// An explicit output must be new. Only the standard dist can be cleared.
+if (!staged) await rm(dist, { recursive: true, force: true })
+await mkdir(dist)
 await cp(new URL('index.js', root), new URL('index.js', dist))
 await cp(new URL('index.d.ts', root), new URL('index.d.ts', dist))
 await cp(new URL('src/', root), new URL('src/', dist), { recursive: true })
