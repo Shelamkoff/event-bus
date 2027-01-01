@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 import { EventBus } from '../index.js'
 
 test('once runs at most once when an earlier listener emits recursively', () => {
@@ -316,4 +317,218 @@ test('emit ignores then methods on boxed primitive returns', async () => {
     if (descriptor) Object.defineProperty(Number.prototype, 'then', descriptor)
     else Reflect.deleteProperty(Number.prototype, 'then')
   }
+})
+
+test('debug logging cannot replace listeners in the current dispatch snapshot', t => {
+  const bus = new EventBus({ debug: true })
+  const calls = []
+  bus.on('change', value => calls.push('old:' + value))
+  let first = true
+  t.mock.method(console, 'log', () => {
+    if (!first) return
+    first = false
+    bus.clear('change')
+    bus.on('change', value => calls.push('new:' + value))
+    bus.emit('change', 'nested')
+  })
+  bus.emit('change', 'outer')
+  bus.emit('change', 'next')
+  assert.deepEqual(calls, ['new:nested', 'old:outer', 'new:next'])
+})
+
+test('asynchronous debug and error loggers cannot leak their rejected promises', async t => {
+  const bus = new EventBus({ debug: true })
+  const calls = []
+  t.mock.method(console, 'log', async () => { calls.push('debug'); throw Error('debug failed') })
+  t.mock.method(console, 'error', async () => { calls.push('error'); throw Error('report failed') })
+  bus.on('x', () => { throw Error('sync failure') })
+  bus.on('x', async () => { throw Error('async failure') })
+  bus.on('x', () => { calls.push('last') })
+  bus.emit('x')
+  assert.deepEqual(calls, ['debug', 'error', 'last'])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, ['debug', 'error', 'last', 'error'])
+})
+
+for (const realm of ['local', 'foreign']) {
+  test(`a fulfilled ${realm} handler promise does not cause a second then lookup on its value`, async t => {
+    const logger = t.mock.method(console, 'error', () => {})
+    const bus = new EventBus()
+    const value = {}
+    const ready = realm === 'local' ? Promise.resolve(value) : runInNewContext('Promise.resolve(value)', { value })
+    bus.on('ready', () => ready)
+    bus.on('ready', () => {
+      Object.defineProperty(value, 'then', {
+        get() { throw new Error('fulfilled value was inspected again') },
+      })
+    })
+
+    bus.emit('ready')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(logger.mock.callCount(), 0)
+  })
+}
+
+for (const producer of ['handler', 'debug logger', 'error logger']) {
+  test(`a fulfilled custom thenable from a ${producer} does not re-inspect its value`, async t => {
+    const reports = []
+    const inputError = new Error('ordinary handler failed')
+    let reads = 0
+    let calls = 0
+    let continued = 0
+    const value = {
+      get then() {
+        if (++reads !== 1) throw new Error('fulfilled thenable value was inspected again')
+        return undefined
+      },
+    }
+    const successful = {
+      then(resolve) {
+        assert.equal(this, successful)
+        calls++
+        resolve(value)
+      },
+    }
+    t.mock.method(console, 'log', () => producer === 'debug logger' ? successful : undefined)
+    t.mock.method(console, 'error', (...args) => {
+      reports.push(args)
+      if (producer === 'error logger') return successful
+    })
+    const bus = new EventBus({ debug: producer === 'debug logger' })
+    bus.on('x', () => {
+      if (producer === 'error logger') throw inputError
+      if (producer === 'handler') return successful
+    })
+    bus.on('x', () => { continued++ })
+    assert.equal(bus.emit('x'), undefined)
+    assert.equal(continued, 1)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(reads, 1)
+    assert.equal(calls, 1)
+    assert.deepEqual(reports, producer === 'error logger'
+      ? [['[EventBus] Error in handler for "x":', inputError]]
+      : [])
+  })
+}
+
+test('a custom thenable adopting a rejected promise still reports the nested rejection', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const failure = new Error('adopted promise failed')
+  const bus = new EventBus()
+  bus.on('nested', () => ({
+    then(resolve) { resolve(Promise.reject(failure)) },
+  }))
+
+  bus.emit('nested')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(logger.mock.callCount(), 1)
+  assert.equal(logger.mock.calls[0].arguments[1], failure)
+})
+
+test('foreign logger promises never re-execute a thenable added after fulfillment', async t => {
+  const value = {}
+  const ready = runInNewContext('Promise.resolve(value)', { value })
+  let calls = 0
+  value.then = resolve => { calls++; resolve() }
+  t.mock.method(console, 'log', () => ready)
+  t.mock.method(console, 'error', () => ready)
+  const bus = new EventBus({ debug: true })
+  bus.on('x', () => { throw Error('handler failure') })
+
+  bus.emit('x')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls, 0)
+})
+
+test('a native rejection is observed even if the returned promise shadows then', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const failure = Error('rejected operation')
+  const bus = new EventBus()
+  bus.on('x', () => Object.assign(Promise.reject(failure), { then: undefined }))
+
+  bus.emit('x')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(logger.mock.callCount(), 1)
+  assert.equal(logger.mock.calls[0].arguments[1], failure)
+})
+
+test('a foreign Promise subclass cannot hide its rejection behind an inherited then getter', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const failure = Error('rejected subclass')
+  const bus = new EventBus()
+  bus.on('x', () => runInNewContext(`
+    class Task extends Promise {
+      get then() { throw Error('then getter should not run') }
+    }
+    Task.reject(failure)
+  `, { failure }))
+
+  bus.emit('x')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(logger.mock.callCount(), 1)
+  assert.equal(logger.mock.calls[0].arguments[1], failure)
+})
+
+test('dynamic thenables only require one get even when the proxy refuses membership checks', async t => {
+  const logger = t.mock.method(console, 'error', () => {})
+  const failure = Error('proxy rejected')
+  const bus = new EventBus()
+  let reads = 0
+  bus.on('x', () => new Proxy({}, {
+    has() { throw Error('membership is unavailable') },
+    get(_, key) {
+      if (key !== 'then') return undefined
+      reads++
+      return (_, reject) => reject(failure)
+    },
+  }))
+
+  bus.emit('x')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reads, 1)
+  assert.equal(logger.mock.callCount(), 1)
+  assert.equal(logger.mock.calls[0].arguments[1], failure)
+})
+
+test('explicitly bound handlers retain their receiver and remain removable by identity', () => {
+  const bus = new EventBus()
+  const receiver = {
+    values: [],
+    handle(value) { this.values.push(value) },
+  }
+  const callback = receiver.handle.bind(receiver)
+  bus.on('change', callback)
+  bus.once('change', callback)
+  bus.emit('change', 1)
+  bus.emit('change', 2)
+  bus.off('change', callback)
+  bus.emit('change', 3)
+  assert.deepEqual(receiver.values, [1, 1, 2])
+  assert.equal(bus.has('change'), false)
+})
+
+test('plain results and non-callable then fields never generate handler errors', async t => {
+  const reported = []
+  t.mock.method(console, 'error', (...args) => reported.push(args))
+  const bus = new EventBus()
+  const delivered = []
+  bus.on('result', () => ({ status: 'done' }))
+  bus.on('result', () => ({ then: 'later' }))
+  bus.on('result', value => delivered.push(value))
+
+  bus.emit('result', 42)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(delivered, [42])
+  assert.deepEqual(reported, [])
+})
+
+test('clearing an already empty event leaves unrelated subscriptions intact', () => {
+  const bus = new EventBus()
+  const received = []
+  bus.once('ready', () => received.push('ready'))
+  bus.on('update', () => received.push('update'))
+  bus.emit('ready')
+  bus.clear('ready')
+  bus.emit('update')
+  assert.deepEqual(received, ['ready', 'update'])
 })

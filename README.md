@@ -8,6 +8,7 @@ Small, synchronous, dependency-free event bus for browser and Node.js libraries.
 
 - ESM environment;
 - Node.js 20 or newer when used in Node.js;
+- TypeScript 5.4.5 or newer when using TypeScript (JavaScript consumers do not need TypeScript);
 - no runtime dependencies.
 
 ```bash
@@ -59,6 +60,8 @@ Event names must be non-empty strings. Invalid event names and non-function hand
 
 `emit()` invokes listeners **synchronously** in registration order and returns `void`. A dispatch takes a stable snapshot: changing subscriptions during the dispatch does not alter that snapshot. In particular, removing a listener does not cancel its invocation if it was already included. Subsequent emissions, including nested ones, use the updated subscription set.
 
+Handlers are invoked without a receiver. If an object method needs its `this` value, bind it before registration and keep that bound function if you use `off()`.
+
 Each `once()` registration is independent. It is marked as consumed **before** its callback runs; recursive and nested emissions cannot invoke the same one-time registration twice.
 
 Errors are isolated per handler:
@@ -83,7 +86,7 @@ npm run check
 npm pack --dry-run
 ```
 
-`npm run check` runs the Node.js tests, strict TypeScript checks, and package build. GitHub Actions runs the same checks on Node.js 20, 22, and 24. The source version is defined in `package.json`; changing repository code does not publish a new npm release.
+`npm run check` runs the Node.js tests, strict TypeScript checks, package build, and the full type contract against the installed package on TypeScript 5.4.5 and 5.8.3. GitHub Actions runs the same checks on Node.js 20, 22, and 24. The source version is defined in `package.json`; changing repository code does not publish a new npm release.
 
 ## Repository demo
 

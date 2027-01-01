@@ -23,8 +23,9 @@
     "test": "node --test",
     "prepublishOnly": "npm run check",
     "prepack": "npm run build",
-    "typecheck": "tsc -p type-tests/tsconfig.json",
-    "check": "npm run test && npm run typecheck && npm run build"
+    "typecheck": "node node_modules/typescript/lib/tsc.js -p type-tests/tsconfig.json",
+    "check": "npm run test && npm run typecheck && npm run test:package",
+    "test:package": "node scripts/check-package.mjs"
   },
   "keywords": [
     "event-bus",
@@ -50,6 +51,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
-    "typescript": "5.8.3"
+    "typescript": "5.8.3",
+    "typescript-min": "npm:typescript@5.4.5"
   }
 }
